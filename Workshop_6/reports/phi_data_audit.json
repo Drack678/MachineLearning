@@ -1,0 +1,20 @@
+{
+  "dataset": "MTSamples (public de-identified clinical transcriptions)",
+  "n_documents_audited": 2346,
+  "phi_pattern_matches": {
+    "ssn": 0,
+    "phone": 1,
+    "email": 0,
+    "mrn": 0,
+    "exact_date": 305
+  },
+  "documents_with_pattern": {
+    "ssn": 0,
+    "phone": 1,
+    "email": 0,
+    "mrn": 0,
+    "exact_date": 152
+  },
+  "scrubbed_for_training": true,
+  "hipaa_note": "MTSamples is publicly released as de-identified clinical transcriptions. Any residual date/phone/MRN-like numeric strings matched above are masked with [DATE]/[PHONE]/[MRN] tokens when building training features if needed, while preserving clinical dosages and units."
+}

@@ -1,0 +1,34 @@
+{
+  "run_name": "a1_w2_feature_reuse_frozen",
+  "hparams": {
+    "vocab_size": 89,
+    "num_classes": 5,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "dropout": 0.2,
+    "max_len": 80,
+    "pooling": "attention"
+  },
+  "train_config": {
+    "init_from_w2": true,
+    "unfreeze_blocks": 0,
+    "use_class_balance": true,
+    "use_safe_aug": false,
+    "n_chunks": 3,
+    "lr_backbone": 0.001,
+    "lr_head": 0.002,
+    "weight_decay": 0.01,
+    "label_smoothing": 0.05,
+    "epochs": 3,
+    "best_epoch": 2,
+    "seed": 42
+  },
+  "val_metrics": {
+    "val_accuracy": 0.7491525423728813,
+    "val_f1_macro": 0.4852820973049414,
+    "val_auc_roc": 0.892697661681337,
+    "train_loss": 1.413182334466414
+  },
+  "train_seconds": 295.95
+}

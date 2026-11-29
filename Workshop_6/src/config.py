@@ -1,159 +1,161 @@
-"""Central configuration, HAM10000 clinical metadata constants, and portable paths for Workshop 6."""
+"""Global configuration, paths, and clinical task constants for Workshop 6.1."""
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
+from typing import Any
 
-W6_ROOT: Path = Path(__file__).resolve().parents[1]
+SRC_DIR: Path = Path(__file__).resolve().parent
+W6_ROOT: Path = SRC_DIR.parent
 REPO_ROOT: Path = W6_ROOT.parent
+
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
+if str(SRC_DIR) not in sys.path:
+    sys.path.insert(0, str(SRC_DIR))
 
-from shared.config import SEED, W2_BEST_CHECKPOINT, to_relative_path  # noqa: E402
+from shared.config import (  # noqa: E402
+    SEED,
+    UNK_INDEX,
+    UNK_TOKEN,
+    W1_DIR,
+    W2_BEST_CHECKPOINT,
+    W4_DIR,
+    WINDOW_SIZE,
+)
+from shared.config import (
+    VOCAB_FILE as W1_VOCAB_FILE,
+)
 
-# Directory layout (strictly confined inside Workshop_6/)
+# Workshop 6.1 isolated directories (never mutates W1-W5)
 DATA_DIR: Path = W6_ROOT / "data"
-RAW_DATA_DIR: Path = DATA_DIR / "raw"
-RAW_IMAGES_DIR: Path = RAW_DATA_DIR / "images"
-RAW_MASKS_DIR: Path = RAW_DATA_DIR / "segmentations"
+RAW_DIR: Path = DATA_DIR / "raw"
 PROCESSED_DIR: Path = DATA_DIR / "processed"
-SPLITS_FILE: Path = DATA_DIR / "splits.json"
-CHECKSUMS_FILE: Path = RAW_DATA_DIR / "CHECKSUMS.txt"
-DATASET_META_FILE: Path = RAW_DATA_DIR / "dataset_meta.json"
-
 CHECKPOINTS_DIR: Path = W6_ROOT / "checkpoints"
-RUNS_DIR: Path = W6_ROOT / "runs"
 REPORTS_DIR: Path = W6_ROOT / "reports"
 FIGURES_DIR: Path = REPORTS_DIR / "figures"
-XAI_FIGURES_DIR: Path = FIGURES_DIR / "interpretability"
-LATEX_DIR: Path = REPORTS_DIR / "latex"
+INTERP_DIR: Path = REPORTS_DIR / "interpretability"
+TESTS_DIR: Path = W6_ROOT / "tests"
 
-# Official Harvard Dataverse record for HAM10000 (Tschandl et al., Scientific Data 2018)
-HAM10000_DOI: str = "doi:10.7910/DVN/DBW86T"
-DATAVERSE_BASE_URL: str = "https://dataverse.harvard.edu/api/access/datafile"
-DATAVERSE_DATASET_URL: str = (
-    "https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/DBW86T"
-)
-DATAVERSE_FILES: dict[str, dict[str, str | int]] = {
-    "HAM10000_metadata.tab": {
-        "file_id": 4338392,
-        # Dataverse serves ingested TSV by default (md5 below); ?format=original CSV is 8f85fb1a...
-        "md5": "1d13fed99da9c3e925fb523df87d527e",
-    },
-    "HAM10000_images_part_1.zip": {
-        "file_id": 3172585,
-        "md5": "4639bfa73ab251610530a97c898e6e46",
-    },
-    "HAM10000_images_part_2.zip": {
-        "file_id": 3172584,
-        "md5": "da43d6cc50f6613013be07e8986b384b",
-    },
-    "HAM10000_segmentations_lesion_tschandl.zip": {
-        "file_id": 3838943,
-        "md5": "6e8d252e09cfdb0189199f15985a5b84",
-    },
-}
+RAW_MTSAMPLES_CSV: Path = RAW_DIR / "mtsamples.csv"
+RAW_CHECKSUMS_FILE: Path = RAW_DIR / "CHECKSUMS.txt"
+MEDICAL_VOCAB_FILE: Path = DATA_DIR / "medical_vocab.json"
+MEDICAL_SPLITS_FILE: Path = DATA_DIR / "medical_splits.json"
 
-# Canonical 7 diagnostic classes of HAM10000 / ISIC 2018 Task 3 (alphabetical order)
-CLASS_NAMES: tuple[str, ...] = ("akiec", "bcc", "bkl", "df", "mel", "nv", "vasc")
-NUM_CLASSES: int = len(CLASS_NAMES)
-DX_TO_ID: dict[str, int] = {name: idx for idx, name in enumerate(CLASS_NAMES)}
-ID_TO_DX: dict[int, str] = {idx: name for idx, name in enumerate(CLASS_NAMES)}
+W1_CHECKPOINTS_DIR: Path = W1_DIR / "checkpoints"
+W4_AE_CHECKPOINT: Path = W4_DIR / "checkpoints" / "ae_best.pt"
+W4_VAE_CHECKPOINT: Path = W4_DIR / "checkpoints" / "vae_best.pt"
 
-CLASS_FULL_NAMES: dict[str, str] = {
-    "akiec": "Actinic keratoses / Intraepithelial carcinoma (Bowen's)",
-    "bcc": "Basal cell carcinoma",
-    "bkl": "Benign keratosis-like lesions",
-    "df": "Dermatofibroma",
-    "mel": "Melanoma",
-    "nv": "Melanocytic nevi",
-    "vasc": "Vascular lesions",
-}
-
-# Clinical malignancy grouping: malignant / premalignant lesions requiring biopsy or intervention
-MALIGNANT_CLASSES: tuple[str, ...] = ("akiec", "bcc", "mel")
-MALIGNANT_CLASS_IDS: tuple[int, ...] = tuple(DX_TO_ID[c] for c in MALIGNANT_CLASSES)
-MELANOMA_CLASS_ID: int = DX_TO_ID["mel"]
-
-# Image geometry & model hyperparameters
-DEFAULT_IMAGE_SIZE: int = 224
-GAN_IMAGE_SIZE: int = 64
-VAE_IMAGE_SIZE: int = 64
-
-# Clinical operating points (fitted strictly on validation, evaluated on test)
-SCREENING_SENSITIVITY_TARGET: float = 0.95
-CONFIRMATION_SPECIFICITY_TARGET: float = 0.90
-
-# Default normalization fallback (overridden by train-split statistics in splits.json)
-IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
-IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
-
-# Subgroup bucketing definitions for clinical fairness / hidden stratification audits
-AGE_BUCKETS: tuple[tuple[str, float, float], ...] = (
-    ("<40", 0.0, 40.0),
-    ("40-59", 40.0, 60.0),
-    ("60-74", 60.0, 75.0),
-    (">=75", 75.0, 200.0),
+# Pinned public open mirrors for MTSamples (CC0 / Kaggle public clinical transcriptions)
+MTSAMPLES_URLS: tuple[str, ...] = (
+    "https://raw.githubusercontent.com/socd06/medical-nlp/master/data/mtsamples.csv",
+    "https://huggingface.co/datasets/rungalileo/medical_transcription_40/resolve/main/mtsamples.csv",
 )
 
-LOCALIZATION_GROUPS: dict[str, str] = {
-    "face": "head_neck",
-    "scalp": "head_neck",
-    "ear": "head_neck",
-    "neck": "head_neck",
-    "back": "trunk",
-    "trunk": "trunk",
-    "chest": "trunk",
-    "abdomen": "trunk",
-    "upper extremity": "upper_extremity",
-    "lower extremity": "lower_extremity",
-    "foot": "acral_special",
-    "hand": "acral_special",
-    "acral": "acral_special",
-    "genital": "acral_special",
-    "unknown": "unknown",
-}
+# Consolidated Top-5 clinical specialties (high-support, clinically distinct, >=200 notes each)
+# Grouping closely related surgical/medical labels ensures well-powered val/test sets
+# and prevents 0-sample class starvation in stratified grouped splits.
+TOP5_SPECIALTIES: tuple[str, ...] = (
+    "Surgery",
+    "Consult - History and Phy.",
+    "Cardiovascular / Pulmonary",
+    "Orthopedic",
+    "Radiology",
+)
+
+# Binary clinical triage definition (Task A2):
+# Positive (1) = Procedural / Surgical intervention specialties
+# Negative (0) = Conservative / Diagnostic / Non-surgical specialties
+SURGICAL_PROCEDURAL_SPECIALTIES: frozenset[str] = frozenset(
+    {
+        "Surgery",
+        "Orthopedic",
+        "Neurosurgery",
+        "Urology",
+        "Obstetrics / Gynecology",
+        "ENT - Otolaryngology",
+        "Ophthalmology",
+        "Cosmetic / Plastic Surgery",
+        "Bariatrics",
+        "Podiatry",
+        "Dentistry",
+    }
+)
+
+# Split ratios (strictly grouped by deduplicated normalized text cluster)
+TRAIN_RATIO: float = 0.70
+VAL_RATIO: float = 0.15
+TEST_RATIO: float = 0.15
+CV_FOLDS: int = 5
+
+# Character LM & multi-chunk document classification defaults
+LM_WINDOW_SIZE: int = WINDOW_SIZE  # 80, exact match to W2 CharTransformer max_len
+LM_STRIDE: int = 40
+DEFAULT_CHUNKS_PER_DOC: int = 8
+MAX_CHUNKS_PER_DOC: int = 16
+
+
+def ensure_dirs() -> None:
+    """Create all isolated Workshop 6.1 output directories."""
+    for directory in (
+        RAW_DIR,
+        PROCESSED_DIR,
+        CHECKPOINTS_DIR,
+        REPORTS_DIR,
+        FIGURES_DIR,
+        INTERP_DIR,
+        TESTS_DIR,
+    ):
+        directory.mkdir(parents=True, exist_ok=True)
+
+
+def read_medical_vocab(path: Path = MEDICAL_VOCAB_FILE) -> dict[str, Any]:
+    """Load the medical character vocabulary fitted strictly on W6.1 train split."""
+    if not path.exists():
+        raise FileNotFoundError(
+            f"Medical vocab not found at {path}. Run medical_preprocessing.py first."
+        )
+    return json.loads(path.read_text(encoding="utf-8"))
+
 
 __all__ = [
-    "AGE_BUCKETS",
-    "CHECKSUMS_FILE",
     "CHECKPOINTS_DIR",
-    "CLASS_FULL_NAMES",
-    "CLASS_NAMES",
-    "CONFIRMATION_SPECIFICITY_TARGET",
-    "DATASET_META_FILE",
-    "DATAVERSE_BASE_URL",
-    "DATAVERSE_DATASET_URL",
-    "DATAVERSE_FILES",
+    "CV_FOLDS",
     "DATA_DIR",
-    "DEFAULT_IMAGE_SIZE",
-    "DX_TO_ID",
+    "DEFAULT_CHUNKS_PER_DOC",
     "FIGURES_DIR",
-    "GAN_IMAGE_SIZE",
-    "HAM10000_DOI",
-    "ID_TO_DX",
-    "IMAGENET_MEAN",
-    "IMAGENET_STD",
-    "LATEX_DIR",
-    "LOCALIZATION_GROUPS",
-    "MALIGNANT_CLASSES",
-    "MALIGNANT_CLASS_IDS",
-    "MELANOMA_CLASS_ID",
-    "NUM_CLASSES",
+    "INTERP_DIR",
+    "LM_STRIDE",
+    "LM_WINDOW_SIZE",
+    "MAX_CHUNKS_PER_DOC",
+    "MEDICAL_SPLITS_FILE",
+    "MEDICAL_VOCAB_FILE",
+    "MTSAMPLES_URLS",
     "PROCESSED_DIR",
-    "RAW_DATA_DIR",
-    "RAW_IMAGES_DIR",
-    "RAW_MASKS_DIR",
-    "REPORTS_DIR",
+    "RAW_CHECKSUMS_FILE",
+    "RAW_DIR",
+    "RAW_MTSAMPLES_CSV",
     "REPO_ROOT",
-    "RUNS_DIR",
-    "SCREENING_SENSITIVITY_TARGET",
+    "REPORTS_DIR",
     "SEED",
-    "SPLITS_FILE",
-    "VAE_IMAGE_SIZE",
+    "SRC_DIR",
+    "SURGICAL_PROCEDURAL_SPECIALTIES",
+    "TEST_RATIO",
+    "TESTS_DIR",
+    "TOP5_SPECIALTIES",
+    "TRAIN_RATIO",
+    "UNK_INDEX",
+    "UNK_TOKEN",
+    "VAL_RATIO",
+    "W1_CHECKPOINTS_DIR",
+    "W1_VOCAB_FILE",
     "W2_BEST_CHECKPOINT",
+    "W4_AE_CHECKPOINT",
+    "W4_VAE_CHECKPOINT",
     "W6_ROOT",
-    "XAI_FIGURES_DIR",
-    "to_relative_path",
+    "WINDOW_SIZE",
+    "ensure_dirs",
+    "read_medical_vocab",
 ]

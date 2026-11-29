@@ -1,0 +1,34 @@
+{
+  "run_name": "a2_binary_w2_finetune",
+  "hparams": {
+    "vocab_size": 89,
+    "num_classes": 2,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "dropout": 0.2,
+    "max_len": 80,
+    "pooling": "attention"
+  },
+  "train_config": {
+    "init_from_w2": true,
+    "unfreeze_blocks": 4,
+    "use_class_balance": true,
+    "use_safe_aug": true,
+    "n_chunks": 3,
+    "lr_backbone": 0.0002,
+    "lr_head": 0.001,
+    "weight_decay": 0.01,
+    "label_smoothing": 0.05,
+    "epochs": 3,
+    "best_epoch": 3,
+    "seed": 42
+  },
+  "val_metrics": {
+    "val_accuracy": 0.8806818181818182,
+    "val_f1_macro": 0.8802953750485814,
+    "val_auc_roc": 0.9509049773755656,
+    "train_loss": 0.4710310216133411
+  },
+  "train_seconds": 537.44
+}

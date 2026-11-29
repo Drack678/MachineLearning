@@ -1,3 +1,1 @@
-"""Workshop 6 — Medical Domain Adaptation & Clinical Integration (Group 8)."""
-
-from __future__ import annotations
+"""Workshop 6.1 — Medical Text & Prescriptions Domain Adaptation (Team 8)."""

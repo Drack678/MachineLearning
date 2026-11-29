@@ -1,0 +1,25 @@
+{
+  "hparams": {
+    "vocab_size": 89,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "dropout": 0.1,
+    "max_len": 80,
+    "activation": "gelu",
+    "tie_weights": true
+  },
+  "variant": "w2_full_finetune_medvocab",
+  "val_metrics": {
+    "variant": "w2_full_finetune_medvocab",
+    "trainable_params": 3202905,
+    "epochs": 3,
+    "train_seconds": 112.65,
+    "n_windows": 1500,
+    "accuracy": 0.5386666666666666,
+    "top5_accuracy": 0.8426666666666667,
+    "cross_entropy_nats": 1.5760738321940104,
+    "bpc": 2.273793901781163,
+    "perplexity": 4.835931810179679
+  }
+}

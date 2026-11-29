@@ -1,0 +1,50 @@
+{
+  "task": "task_a1_top5",
+  "hparams": {
+    "vocab_size": 89,
+    "num_classes": 5,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "dropout": 0.14545624180177516,
+    "max_len": 80,
+    "pooling": "attention"
+  },
+  "optuna_nn_params": {
+    "lr_backbone": 0.00033994812107955645,
+    "lr_head": 0.0004891706203866443,
+    "dropout": 0.14545624180177516,
+    "weight_decay": 0.0002846526357761096,
+    "label_smoothing": 0.03650906915514453,
+    "unfreeze_blocks": 0,
+    "pooling": "attention",
+    "n_chunks": 4
+  },
+  "optuna_tfidf_params": {
+    "word_max_features": 30000,
+    "char_max_features": 50000,
+    "char_ngram_max": 4,
+    "clf_type": "logreg",
+    "C": 3.305483092115957,
+    "balanced": true
+  },
+  "n_chunks": 4,
+  "temperature_nn": 1.0,
+  "temperature_tfidf": 0.5587434330709998,
+  "hybrid_alpha_nn": 0.05,
+  "val_metrics_nn": {
+    "val_accuracy": 0.7728813559322034,
+    "val_f1_macro": 0.4140379690465187,
+    "val_auc_roc": 0.8559762677595419
+  },
+  "val_metrics_tfidf": {
+    "val_accuracy": 0.9525423728813559,
+    "val_f1_macro": 0.8751522048364155,
+    "val_auc_roc": 0.993023996548915
+  },
+  "val_metrics_hybrid": {
+    "val_accuracy": 0.9525423728813559,
+    "val_f1_macro": 0.8751522048364155,
+    "val_auc_roc": 0.9930609249575454
+  }
+}

@@ -1,0 +1,13 @@
+task,model,train_docs,val_docs,val_accuracy,val_f1_macro,val_auc_roc,checkpoint
+task_a1_top5,logreg_balanced,1378,295,0.9559322033898305,0.8935956098695825,0.9936987300535332,Workshop_6.1/checkpoints/w1_task_a1_top5_logreg_balanced.joblib
+task_a1_top5,linear_svc_calibrated,1378,295,0.9491525423728814,0.8826566750387723,0.9917053685979574,Workshop_6.1/checkpoints/w1_task_a1_top5_linear_svc_calibrated.joblib
+task_a1_top5,complement_nb,1378,295,0.8677966101694915,0.536087831896215,0.9466692581875227,Workshop_6.1/checkpoints/w1_task_a1_top5_complement_nb.joblib
+task_a1_top5_no_headers,logreg_balanced,1378,295,0.9491525423728814,0.8837500763788146,0.9934305895969793,
+task_a1_top5_no_headers,linear_svc_calibrated,1378,295,0.9525423728813559,0.8919409910322775,0.9910593875356671,
+task_a1_top5_no_headers,complement_nb,1378,295,0.864406779661017,0.5315891294334408,0.9459708760560541,
+task_a2_binary,logreg_balanced,1644,352,0.9460227272727273,0.9460222916313568,0.9836457659987072,Workshop_6.1/checkpoints/w1_task_a2_binary_logreg_balanced.joblib
+task_a2_binary,linear_svc_calibrated,1644,352,0.9431818181818182,0.94317998385795,0.9837750484809308,Workshop_6.1/checkpoints/w1_task_a2_binary_linear_svc_calibrated.joblib
+task_a2_binary,complement_nb,1644,352,0.9090909090909091,0.9090644880033585,0.96060116354234,Workshop_6.1/checkpoints/w1_task_a2_binary_complement_nb.joblib
+task_a2_binary_no_headers,logreg_balanced,1644,352,0.9403409090909091,0.9403365753258808,0.9827731092436974,
+task_a2_binary_no_headers,linear_svc_calibrated,1644,352,0.9403409090909091,0.9403404275925522,0.9835164835164836,
+task_a2_binary_no_headers,complement_nb,1644,352,0.9090909090909091,0.9090644880033585,0.9599224305106658,

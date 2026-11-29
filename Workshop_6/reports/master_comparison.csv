@@ -1,0 +1,15 @@
+stage,model,domain_task,accuracy,f1_macro,auc_roc,bpc,notes
+W1 Original (Shakespeare),ComplementNB / SGD Pipeline,Char LM (76 cls),0.3351,0.1222,0.8808,3.62,Original W1 test
+W2 Original (Shakespeare),CharTransformer (3.2M),Char LM (76 cls),0.615,0.3286,0.9709,1.8,Original W2 test
+W4 Original (Shakespeare),SeqTextAutoencoder (AE),Recon / Anomaly,0.8105,,1.0,,35% coarse corruption
+W3/W5 Negative Transfer,DQN (W3) / GANs (W5),Clinical Generation,,,,,REJECTED: reward hacking & fabricated doses
+W6 Zero-Shot Medical,W2 CharTransformer (untuned),Task B: Clinical Char LM,0.43525,,,3.9517954368083137,"Domain shift (-18 pp acc, <UNK> on digits)"
+W6 Fine-Tuned Medical LM,W2 MedicalCharLM (vocab=89),Task B: Clinical Char LM (Test),0.566,,,2.169819696141295,Full fine-tune with vocab surgery
+W6 Pre-Polish (Phase 2),W2 MedicalCharTransformer,Task A1: Top-5 Specialty (Val),0.7694915254237288,0.4706422466422467,,,Before Optuna/Autoresearch
+W6 Post-Polish NN (Test),W2 MedicalCharTransformer (Optuna),Task A1: Top-5 Specialty (Test),0.8082191780821918,0.45886976115367284,0.8803014634618732,,Standalone neural transfer
+W6 Post-Polish Classical (Test),W1 Medical TF-IDF Pipeline (Optuna),Task A1: Top-5 Specialty (Test),0.9657534246575342,0.9028304576156966,0.9795806598002665,,Full-doc leakage-free pipeline
+W6 Champion Hybrid (Test),Hybrid W2+W1 (alpha=0.05),Task A1: Top-5 Specialty (Test),0.9657534246575342,0.9028304576156966,0.9809990664014394,,"95% CI acc [0.9418, 0.9829]"
+W6 Champion Hybrid (Test),Hybrid W2+W1 (alpha=0.05),Task A2: Binary Triage (Test),0.9485714285714286,0.9485445457218464,0.9823063840920985,,"Sens=0.934, Spec=0.964, 95% CI [0.9257, 0.9686]"
+Published Benchmark 1,ClinicalBERT (Alsentzer et al. 2019 / MTSamples lit.),MTSamples 4-5 Major Specialties,0.91,0.88,0.97,,Published literature range (89-93% acc)
+Published Benchmark 2,BioBERT (Lee et al. 2020 / MTSamples lit.),MTSamples Consolidated Specialties,0.925,0.895,0.978,,Published literature range (91-94% acc)
+Published Benchmark 3,TF-IDF + Linear SVM (Weng et al. 2017),Clinical Subdomain Classification,0.89,0.84,0.95,,Classical clinical NLP benchmark

@@ -1,0 +1,375 @@
+{
+  "n_cases_analyzed": 12,
+  "n_failure_modes_documented": 5,
+  "cases": [
+    {
+      "rank": 1,
+      "doc_id": 232,
+      "category": "True Positive",
+      "true_specialty": "Surgery",
+      "pred_specialty": "Surgery",
+      "hybrid_confidence": 0.9235,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 9,
+      "char_len": 10351,
+      "top_attributed_terms": [
+        "HISTORY",
+        "by",
+        "units",
+        "waste",
+        "9-year",
+        "is"
+      ],
+      "excerpt": "HISTORY: , The patient is a 9-year-old born with pulmonary atresia, intact ventricular septum with coronary sinusoids. He also has VACTERL association with hydrocephalus. As an infant, he underwent placement of a right modified central shunt. On 05/26/1999, he",
+      "figure": "Workshop_6.1/reports/interpretability/case_01_doc232.png"
+    },
+    {
+      "rank": 2,
+      "doc_id": 1494,
+      "category": "True Positive",
+      "true_specialty": "Consult - History and Phy.",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9765,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 19,
+      "char_len": 4948,
+      "top_attributed_terms": [
+        "ILLNESS",
+        "FOR",
+        "CONSULTATION",
+        "PRESENT",
+        "HISTORY",
+        "REASON"
+      ],
+      "excerpt": "REASON FOR CONSULTATION: , Lethargy.,HISTORY OF PRESENT ILLNESS:, The patient is a 62-year-old white female with a past medical history of left frontal glioblastoma with subsequent craniotomy infection for PE, DVT, hyperlipidemia, and hypertension who is accor",
+      "figure": "Workshop_6.1/reports/interpretability/case_02_doc1494.png"
+    },
+    {
+      "rank": 3,
+      "doc_id": 1915,
+      "category": "True Positive",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Cardiovascular / Pulmonary",
+      "hybrid_confidence": 0.7573,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 29,
+      "char_len": 5612,
+      "top_attributed_terms": [
+        "ADMISSION",
+        "until",
+        "DISCHARGE",
+        "DIAGNOSES",
+        "CONDITION",
+        "then"
+      ],
+      "excerpt": "ADMISSION DIAGNOSES:,1. Seizure.,2. Hypoglycemia.,3. Anemia.,4. Hypotension.,5. Dyspnea.,6. Edema.,DISCHARGE DIAGNOSES:,1. Colon cancer, status post right hemicolectomy.,2. Anemia.,3. Hospital-acquired pneumonia.,4. Hypertension.,5. Congestive heart failure.,6",
+      "figure": "Workshop_6.1/reports/interpretability/case_03_doc1915.png"
+    },
+    {
+      "rank": 4,
+      "doc_id": 1386,
+      "category": "True Positive",
+      "true_specialty": "Orthopedic",
+      "pred_specialty": "Orthopedic",
+      "hybrid_confidence": 0.6875,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 4,
+      "char_len": 2880,
+      "top_attributed_terms": [
+        "CHIEF",
+        "ILLNESS",
+        "COMPLAINT",
+        "VITAL",
+        "SIGNS",
+        "ST"
+      ],
+      "excerpt": "CHIEF COMPLAINT: , Left knee pain and stiffness.,HISTORY OF PRESENT ILLNESS: , The patient is a 57-year-old with severe bilateral knee DJD, left greater than right, with significant pain and limitations because of both. He is able to walk approximately a 1/2-m",
+      "figure": "Workshop_6.1/reports/interpretability/case_04_doc1386.png"
+    },
+    {
+      "rank": 5,
+      "doc_id": 1199,
+      "category": "True Positive",
+      "true_specialty": "Radiology",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.9204,
+      "nn_pred": "Radiology",
+      "dose_count": 7,
+      "char_len": 4896,
+      "top_attributed_terms": [
+        "HX",
+        "CC",
+        "II/VI",
+        "46y/o",
+        "6/28",
+        "RHF"
+      ],
+      "excerpt": "CC: ,Progressive left visual field loss.,HX:, This 46y/o RHF with polymyositis since 1988, presented with complaint of visual field loss since 12/94. The visual field loss was of gradual onset and within a month of onset became a left homonymous hemianopsia. S",
+      "figure": "Workshop_6.1/reports/interpretability/case_05_doc1199.png"
+    },
+    {
+      "rank": 6,
+      "doc_id": 1699,
+      "category": "True Positive (High-Dose)",
+      "true_specialty": "Consult - History and Phy.",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9641,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 12,
+      "char_len": 5439,
+      "top_attributed_terms": [
+        "CHIEF",
+        "ILLNESS",
+        "HISTORY",
+        "COMPLAINT",
+        "PRESENT",
+        "active"
+      ],
+      "excerpt": "CHIEF COMPLAINT:, \"I can\u2019t walk as far as I used to.\",HISTORY OF PRESENT ILLNESS:, The patient is a 66-year-old African American gentleman with a past medical history of atrial fibrillation and arthritis who presented c/o progressively worsening shortness of b",
+      "figure": "Workshop_6.1/reports/interpretability/case_06_doc1699.png"
+    },
+    {
+      "rank": 7,
+      "doc_id": 5,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Surgery",
+      "hybrid_confidence": 0.9745,
+      "nn_pred": "Surgery",
+      "dose_count": 0,
+      "char_len": 5711,
+      "top_attributed_terms": [
+        "DESCRIPTI",
+        "ured",
+        "without",
+        "proceed",
+        "then",
+        "PREOPERATIVE"
+      ],
+      "excerpt": "PREOPERATIVE DIAGNOSES,Airway obstruction secondary to severe subglottic tracheal stenosis with foreign body in the trachea.,POSTOPERATIVE DIAGNOSES,Airway obstruction secondary to severe subglottic tracheal stenosis with foreign body in the trachea.,OPERATION",
+      "figure": "Workshop_6.1/reports/interpretability/case_07_doc5.png"
+    },
+    {
+      "rank": 8,
+      "doc_id": 1353,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Orthopedic",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9712,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 0,
+      "char_len": 3355,
+      "top_attributed_terms": [
+        "ICATIONS",
+        "HISTORY",
+        "MUSCULOSKELE",
+        "ABDOMEN",
+        "plan",
+        "please"
+      ],
+      "excerpt": "HISTORY: ,We had the pleasure of seeing the patient today in our Pediatric Rheumatology Clinic. He was sent here with a chief complaint of joint pain in several joints for few months. This is a 7-year-old white male who has no history of systemic disease, who ",
+      "figure": "Workshop_6.1/reports/interpretability/case_08_doc1353.png"
+    },
+    {
+      "rank": 9,
+      "doc_id": 159,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Surgery",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9586,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 1,
+      "char_len": 5459,
+      "top_attributed_terms": [
+        "HISTORY",
+        "HEENT",
+        "Betadine",
+        "was",
+        "according",
+        "15-day"
+      ],
+      "excerpt": "HISTORY: ,This 15-day-old female presents to Children's Hospital and transferred from Hospital Emergency Department for further evaluation. Information is obtained in discussion with the mother and the grandmother in review of previous medical records. This pa",
+      "figure": "Workshop_6.1/reports/interpretability/case_09_doc159.png"
+    },
+    {
+      "rank": 10,
+      "doc_id": 2,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.9508,
+      "nn_pred": "Surgery",
+      "dose_count": 0,
+      "char_len": 748,
+      "top_attributed_terms": [
+        "2-D",
+        "ECHOCARDIOGRAM",
+        "Multiple",
+        "left-sided",
+        "interatrial",
+        "atrium"
+      ],
+      "excerpt": "2-D ECHOCARDIOGRAM,Multiple views of the heart and great vessels reveal normal intracardiac and great vessel relationships. Cardiac function is normal. There is no significant chamber enlargement or hypertrophy. There is no pericardial effusion or vegetations ",
+      "figure": "Workshop_6.1/reports/interpretability/case_10_doc2.png"
+    },
+    {
+      "rank": 11,
+      "doc_id": 1,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.9418,
+      "nn_pred": "Surgery",
+      "dose_count": 2,
+      "char_len": 1601,
+      "top_attributed_terms": [
+        "Doppler",
+        "thickness",
+        "study",
+        "missed",
+        "mildly",
+        "examination"
+      ],
+      "excerpt": "1. The left ventricular cavity size and wall thickness appear normal. The wall motion and left ventricular systolic function appears hyperdynamic with estimated ejection fraction of 70% to 75%. There is near-cavity obliteration seen. There also appears to be i",
+      "figure": "Workshop_6.1/reports/interpretability/case_11_doc1.png"
+    },
+    {
+      "rank": 12,
+      "doc_id": 1592,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Consult - History and Phy.",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.8769,
+      "nn_pred": "Radiology",
+      "dose_count": 0,
+      "char_len": 2215,
+      "top_attributed_terms": [
+        "HX",
+        "CC",
+        "72y/o",
+        "3/93",
+        "vision",
+        "expressive"
+      ],
+      "excerpt": "CC:, Stable expressive aphasia and decreased vision.,HX:, This 72y/o woman was diagnosed with a left sphenoid wing meningioma on 6/3/80. She was 59 years old at the time and presented with a 6 month history of increasing irritability and left occipital-nuchal ",
+      "figure": "Workshop_6.1/reports/interpretability/case_12_doc1592.png"
+    }
+  ],
+  "failure_modes": [
+    {
+      "rank": 7,
+      "doc_id": 5,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Surgery",
+      "hybrid_confidence": 0.9745,
+      "nn_pred": "Surgery",
+      "dose_count": 0,
+      "char_len": 5711,
+      "top_attributed_terms": [
+        "DESCRIPTI",
+        "ured",
+        "without",
+        "proceed",
+        "then",
+        "PREOPERATIVE"
+      ],
+      "excerpt": "PREOPERATIVE DIAGNOSES,Airway obstruction secondary to severe subglottic tracheal stenosis with foreign body in the trachea.,POSTOPERATIVE DIAGNOSES,Airway obstruction secondary to severe subglottic tracheal stenosis with foreign body in the trachea.,OPERATION",
+      "figure": "Workshop_6.1/reports/interpretability/case_07_doc5.png",
+      "clinical_risk": "Misrouting a Cardiovascular / Pulmonary note to Surgery can delay specialist triage, surgical scheduling, or appropriate medication reconciliation.",
+      "clinician_detection": "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing the operative/procedure context, anatomical site, and active medication list."
+    },
+    {
+      "rank": 8,
+      "doc_id": 1353,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Orthopedic",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9712,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 0,
+      "char_len": 3355,
+      "top_attributed_terms": [
+        "ICATIONS",
+        "HISTORY",
+        "MUSCULOSKELE",
+        "ABDOMEN",
+        "plan",
+        "please"
+      ],
+      "excerpt": "HISTORY: ,We had the pleasure of seeing the patient today in our Pediatric Rheumatology Clinic. He was sent here with a chief complaint of joint pain in several joints for few months. This is a 7-year-old white male who has no history of systemic disease, who ",
+      "figure": "Workshop_6.1/reports/interpretability/case_08_doc1353.png",
+      "clinical_risk": "Misrouting a Orthopedic note to Consult - History and Phy. can delay specialist triage, surgical scheduling, or appropriate medication reconciliation.",
+      "clinician_detection": "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing the operative/procedure context, anatomical site, and active medication list."
+    },
+    {
+      "rank": 9,
+      "doc_id": 159,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Surgery",
+      "pred_specialty": "Consult - History and Phy.",
+      "hybrid_confidence": 0.9586,
+      "nn_pred": "Consult - History and Phy.",
+      "dose_count": 1,
+      "char_len": 5459,
+      "top_attributed_terms": [
+        "HISTORY",
+        "HEENT",
+        "Betadine",
+        "was",
+        "according",
+        "15-day"
+      ],
+      "excerpt": "HISTORY: ,This 15-day-old female presents to Children's Hospital and transferred from Hospital Emergency Department for further evaluation. Information is obtained in discussion with the mother and the grandmother in review of previous medical records. This pa",
+      "figure": "Workshop_6.1/reports/interpretability/case_09_doc159.png",
+      "clinical_risk": "Misrouting a Surgery note to Consult - History and Phy. can delay specialist triage, surgical scheduling, or appropriate medication reconciliation.",
+      "clinician_detection": "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing the operative/procedure context, anatomical site, and active medication list."
+    },
+    {
+      "rank": 10,
+      "doc_id": 2,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.9508,
+      "nn_pred": "Surgery",
+      "dose_count": 0,
+      "char_len": 748,
+      "top_attributed_terms": [
+        "2-D",
+        "ECHOCARDIOGRAM",
+        "Multiple",
+        "left-sided",
+        "interatrial",
+        "atrium"
+      ],
+      "excerpt": "2-D ECHOCARDIOGRAM,Multiple views of the heart and great vessels reveal normal intracardiac and great vessel relationships. Cardiac function is normal. There is no significant chamber enlargement or hypertrophy. There is no pericardial effusion or vegetations ",
+      "figure": "Workshop_6.1/reports/interpretability/case_10_doc2.png",
+      "clinical_risk": "Misrouting a Cardiovascular / Pulmonary note to Radiology can delay specialist triage, surgical scheduling, or appropriate medication reconciliation.",
+      "clinician_detection": "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing the operative/procedure context, anatomical site, and active medication list."
+    },
+    {
+      "rank": 11,
+      "doc_id": 1,
+      "category": "Error (FP/FN)",
+      "true_specialty": "Cardiovascular / Pulmonary",
+      "pred_specialty": "Radiology",
+      "hybrid_confidence": 0.9418,
+      "nn_pred": "Surgery",
+      "dose_count": 2,
+      "char_len": 1601,
+      "top_attributed_terms": [
+        "Doppler",
+        "thickness",
+        "study",
+        "missed",
+        "mildly",
+        "examination"
+      ],
+      "excerpt": "1. The left ventricular cavity size and wall thickness appear normal. The wall motion and left ventricular systolic function appears hyperdynamic with estimated ejection fraction of 70% to 75%. There is near-cavity obliteration seen. There also appears to be i",
+      "figure": "Workshop_6.1/reports/interpretability/case_11_doc1.png",
+      "clinical_risk": "Misrouting a Cardiovascular / Pulmonary note to Radiology can delay specialist triage, surgical scheduling, or appropriate medication reconciliation.",
+      "clinician_detection": "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing the operative/procedure context, anatomical site, and active medication list."
+    }
+  ]
+}

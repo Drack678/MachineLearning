@@ -1,623 +1,319 @@
-"""Clinical interpretability: Grad-CAM, Transformer Attention Rollout, anatomical alignment, and failure modes.
-
-Implements Phase 4 of Workshop 6:
-- `GradCAM` (Selvaraju et al., ICCV 2017) with deterministic hook cleanup for ResNet-18 and MedHybridTransformer.
-- `AttentionRollout` (Abnar & Zuidema, ACL 2020) across the 4 W2-adapted TransformerEncoderLayer blocks.
-- Quantitative anatomical validation against Tschandl et al. ground-truth lesion segmentation masks:
-  Energy-in-Lesion Ratio, Pointing Game Hit Rate, and Saliency-Mask IoU@0.5.
-- Qualitative 15-case test panel (5 TP, 5 FN, 5 FP) and structured 5-failure-mode clinical catalog.
-"""
+"""Phase 5: Clinical Interpretability — Transformer Attention Rollout, Integrated Gradients & 5 Failure Modes."""
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from pathlib import Path
 from typing import Any
 
-import cv2
+import joblib
 import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 import torch
-import torch.nn.functional as F
-from PIL import Image
-from torch import nn
+from scipy.special import softmax
 from torch.utils.data import DataLoader
 
-W6_ROOT = Path(__file__).resolve().parents[1]
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt  # noqa: E402
+
+SRC_DIR = Path(__file__).resolve().parent
+W6_ROOT = SRC_DIR.parent
 REPO_ROOT = W6_ROOT.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+for _p in (REPO_ROOT, SRC_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-from shared.checkpoints import load_checkpoint  # noqa: E402
-from shared.device import DEVICE_CHOICES, resolve_device, seed_everything  # noqa: E402
-from shared.metrics import apply_logit_adjustment  # noqa: E402
-from Workshop_6.src.config import (  # noqa: E402
+from config import (  # noqa: E402
     CHECKPOINTS_DIR,
-    CLASS_NAMES,
-    DEFAULT_IMAGE_SIZE,
-    FIGURES_DIR,
-    ID_TO_DX,
-    REPORTS_DIR,
+    INTERP_DIR,
+    LM_WINDOW_SIZE,
+    PROCESSED_DIR,
     SEED,
-    XAI_FIGURES_DIR,
+    TOP5_SPECIALTIES,
+    ensure_dirs,
+    read_medical_vocab,
 )
-from Workshop_6.src.medical_metrics import malignant_probabilities  # noqa: E402
-from Workshop_6.src.medical_preprocessing import (  # noqa: E402
-    HAM10000Dataset,
-    build_medical_transforms,
-    get_cache_dir,
-    load_split_dataframes,
-    preprocess_dermoscopy_image,
-)
-from Workshop_6.src.transfer import (  # noqa: E402
-    MedHybridTransformer,
-    build_medical_classifier,
-)
-
-# ---------------------------------------------------------------------------
-# Grad-CAM (Selvaraju et al., ICCV 2017)
-# ---------------------------------------------------------------------------
+from medical_models import MedicalCharTransformerClassifier, sample_doc_chunks  # noqa: E402
+from shared.checkpoints import load_checkpoint  # noqa: E402
+from shared.device import resolve_device, seed_everything  # noqa: E402
+from transfer import ClinicalDocChunkDataset, predict_classifier  # noqa: E402
 
 
-class GradCAM:
-    """Gradient-weighted Class Activation Mapping with guaranteed hook cleanup."""
-
-    def __init__(self, model: nn.Module, target_layer: nn.Module) -> None:
-        self.model = model
-        self.target_layer = target_layer
-        self._activations: torch.Tensor | None = None
-        self._gradients: torch.Tensor | None = None
-
-    def generate(
-        self,
-        input_tensor: torch.Tensor,
-        *,
-        target_class: int | None = None,
-    ) -> tuple[np.ndarray, torch.Tensor]:
-        """Compute normalized [0, 1] Grad-CAM heatmap for a single image tensor (1, C, H, W)."""
-        if input_tensor.ndim != 4 or input_tensor.size(0) != 1:
-            raise ValueError(f"GradCAM expects shape (1, C, H, W), got {tuple(input_tensor.shape)}")
-
-        self.model.eval()
-        self._activations = None
-        self._gradients = None
-
-        def _fwd_hook(_mod: nn.Module, _inp: Any, out: torch.Tensor) -> None:
-            self._activations = out.detach()
-
-        def _bwd_hook(_mod: nn.Module, _grad_in: Any, grad_out: tuple[torch.Tensor, ...]) -> None:
-            self._gradients = grad_out[0].detach()
-
-        h_fwd = self.target_layer.register_forward_hook(_fwd_hook)
-        h_bwd = self.target_layer.register_full_backward_hook(_bwd_hook)
-        try:
-            self.model.zero_grad(set_to_none=True)
-            with torch.enable_grad():
-                x = input_tensor.detach().clone().requires_grad_(True)
-                logits = self.model(x)
-                cls_idx = (
-                    int(logits.argmax(dim=-1).item()) if target_class is None else int(target_class)
-                )
-                score = logits[0, cls_idx]
-                score.backward()
-
-            if self._activations is None or self._gradients is None:
-                raise RuntimeError("GradCAM failed to capture activations or gradients.")
-
-            weights = self._gradients.mean(dim=(2, 3), keepdim=True)
-            cam = F.relu((weights * self._activations).sum(dim=1, keepdim=True))
-            cam = F.interpolate(
-                cam,
-                size=(input_tensor.shape[2], input_tensor.shape[3]),
-                mode="bilinear",
-                align_corners=False,
-            )
-            cam_np = cam[0, 0].cpu().numpy().astype(np.float32)
-            c_min, c_max = float(cam_np.min()), float(cam_np.max())
-            if c_max - c_min > 1e-8:
-                cam_np = (cam_np - c_min) / (c_max - c_min)
-            else:
-                cam_np = np.zeros_like(cam_np)
-            return np.clip(cam_np, 0.0, 1.0), logits.detach().cpu()
-        finally:
-            h_fwd.remove()
-            h_bwd.remove()
-            self.model.zero_grad(set_to_none=True)
-
-
-# ---------------------------------------------------------------------------
-# Transformer Attention Rollout (Abnar & Zuidema, ACL 2020)
-# ---------------------------------------------------------------------------
-
-
-@torch.inference_mode()
 def compute_attention_rollout(
-    model: MedHybridTransformer,
-    input_tensor: torch.Tensor,
-    *,
-    head_fusion: str = "mean",
-    discard_ratio: float = 0.0,
-) -> tuple[np.ndarray, torch.Tensor]:
-    """Compute Attention Rollout heatmap over the 2D patch grid of MedHybridTransformer."""
-    if input_tensor.ndim != 4 or input_tensor.size(0) != 1:
-        raise ValueError(f"Expected shape (1, C, H, W), got {tuple(input_tensor.shape)}")
-    model.eval()
-    logits, attn_layers = model.forward_with_attention(input_tensor)
-
-    n_tokens = attn_layers[0].shape[-1]
-    eye = torch.eye(n_tokens, device=attn_layers[0].device, dtype=torch.float32)
-    joint_attn = eye.clone()
-
-    for attn in attn_layers:
-        # attn: (1, n_heads, N, N)
-        if head_fusion == "mean":
-            fused = attn[0].float().mean(dim=0)
-        elif head_fusion == "max":
-            fused = attn[0].float().amax(dim=0)
-        else:
-            raise ValueError(f"Unsupported head_fusion: {head_fusion}")
-
-        if discard_ratio > 0.0:
-            flat = fused.view(-1)
-            k = int(flat.numel() * discard_ratio)
-            if k > 0:
-                thresh = torch.kthvalue(flat, k).values
-                fused = torch.where(fused >= thresh, fused, torch.zeros_like(fused))
-
-        # Residual connection: 0.5 * A + 0.5 * I, row-normalized
-        aug = 0.5 * fused + 0.5 * eye
-        aug = aug / aug.sum(dim=-1, keepdim=True).clamp_min(1e-8)
-        joint_attn = aug @ joint_attn
-
-    # CLS token attention to spatial patches (excluding CLS self-attention at index 0)
-    cls_attn = joint_attn[0, 1:]
-    grid = cls_attn.reshape(1, 1, model.grid_size, model.grid_size)
-    up = F.interpolate(
-        grid,
-        size=(input_tensor.shape[2], input_tensor.shape[3]),
-        mode="bilinear",
-        align_corners=False,
-    )
-    arr = up[0, 0].cpu().numpy().astype(np.float32)
-    lo, hi = float(arr.min()), float(arr.max())
-    arr = (arr - lo) / (hi - lo) if (hi - lo) > 1e-8 else np.zeros_like(arr)
-    return np.clip(arr, 0.0, 1.0), logits.detach().cpu()
-
-
-# ---------------------------------------------------------------------------
-# Quantitative Anatomical Alignment Validation (vs Tschandl Segmentation Masks)
-# ---------------------------------------------------------------------------
-
-
-def compute_lesion_alignment_metrics(
-    heatmap: np.ndarray, mask: np.ndarray | None, *, saliency_threshold: float = 0.5
-) -> dict[str, float]:
-    """Quantify whether saliency highlights clinically relevant lesion anatomy vs border shortcuts."""
-    if mask is None or mask.size == 0 or float(mask.sum()) <= 0.0:
-        return {
-            "energy_in_lesion": float("nan"),
-            "pointing_game_hit": float("nan"),
-            "saliency_iou_05": float("nan"),
-            "border_energy_ratio": float("nan"),
-        }
-
-    hmap = np.clip(np.asarray(heatmap, dtype=np.float64), 0.0, 1.0)
-    m = np.asarray(mask, dtype=np.float64) > 0.5
-    if m.shape != hmap.shape:
-        m = (
-            cv2.resize(
-                m.astype(np.uint8), (hmap.shape[1], hmap.shape[0]), interpolation=cv2.INTER_NEAREST
-            )
-            > 0
-        )
-
-    total_energy = float(hmap.sum())
-    energy_in_lesion = float(hmap[m].sum() / total_energy) if total_energy > 1e-12 else 0.0
-
-    peak_y, peak_x = np.unravel_index(int(np.argmax(hmap)), hmap.shape)
-    pointing_hit = 1.0 if bool(m[peak_y, peak_x]) else 0.0
-
-    sal_bin = hmap >= saliency_threshold
-    inter = float(np.logical_and(sal_bin, m).sum())
-    union = float(np.logical_or(sal_bin, m).sum())
-    iou = inter / max(union, 1.0)
-
-    # Outer 12% frame energy detects vignette/ruler shortcut learning
-    h, w = hmap.shape
-    bh, bw = max(1, int(0.12 * h)), max(1, int(0.12 * w))
-    border_mask = np.ones_like(m, dtype=bool)
-    border_mask[bh : h - bh, bw : w - bw] = False
-    border_energy = float(hmap[border_mask].sum() / total_energy) if total_energy > 1e-12 else 0.0
-
-    return {
-        "energy_in_lesion": energy_in_lesion,
-        "pointing_game_hit": pointing_hit,
-        "saliency_iou_05": iou,
-        "border_energy_ratio": border_energy,
-    }
-
-
-def overlay_heatmap_rgb(
-    img_rgb: np.ndarray, heatmap: np.ndarray, alpha: float = 0.45
+    model: MedicalCharTransformerClassifier,
+    x_chunks: torch.Tensor,
 ) -> np.ndarray:
-    """Blend a colorblind-friendly magma/inferno heatmap onto an uint8 RGB image."""
-    cmap = plt.get_cmap("inferno")
-    colored = (cmap(np.clip(heatmap, 0.0, 1.0))[..., :3] * 255.0).astype(np.float32)
-    base = img_rgb.astype(np.float32)
-    blended = np.clip((1.0 - alpha) * base + alpha * colored, 0.0, 255.0)
-    return blended.astype(np.uint8)
+    """Compute Transformer Attention Rollout over [1, C, L] without mutating shared/models.py.
 
+    Executes each Pre-LN TransformerEncoderLayer explicitly with need_weights=True to bypass
+    PyTorch's fused SDPA fast-path during interpretability inspection.
+    """
+    model.eval()
+    captured: list[torch.Tensor] = []
 
-# ---------------------------------------------------------------------------
-# Qualitative 15-Case Suite (TP / FN / FP) & 5 Concrete Failure Modes
-# ---------------------------------------------------------------------------
-
-
-def _classify_failure_archetype(row: dict[str, Any]) -> tuple[str, str, str]:
-    """Assign clinical failure mode category, patient harm, and clinician catch mechanism."""
-    true_dx = str(row["true_dx"])
-    pred_dx = str(row["pred_dx"])
-    border_e = float(row.get("border_energy_ratio", 0.0))
-    energy_in = float(row.get("energy_in_lesion", 1.0))
-    age_grp = str(row.get("age_group", "unknown"))
-    loc_grp = str(row.get("localization_group", "unknown"))
-
-    if np.isfinite(border_e) and (
-        border_e >= 0.30 or (np.isfinite(energy_in) and energy_in < 0.35)
-    ):
-        return (
-            "Artifact / Border Shortcut Attention",
-            "High: model relies on dermoscope rim, ruler markings, or residual hair rather than lesion morphology, risking silent failure on new clinics/scanners.",
-            "Visualizing the Grad-CAM map immediately exposes off-lesion activation at image borders, prompting clinician override and standard dermoscopic inspection.",
-        )
-    if true_dx == "mel" and row["case_type"] == "FN":
-        return (
-            "Missed Melanoma (Hypopigmented / Atypical Mimic)",
-            "Critical: delayed diagnosis of invasive melanoma substantially lowers 5-year survival and increases metastatic progression risk.",
-            "Apply the clinical ABCDE/7-point checklist and patient history (evolving/new lesion), plus mandatory dermatologist review for any clinically suspicious lesion regardless of AI negative score.",
-        )
-    if true_dx in ("akiec", "bcc") and row["case_type"] == "FN":
-        return (
-            "Rare Non-Melanoma Malignancy False Negative",
-            "Moderate-to-High: missed basal cell carcinoma or squamous precursor leads to local tissue invasion and more extensive surgical excision.",
-            "Examine vascular arborizing patterns or scaling under polarized dermoscopy and flag elderly sun-exposed sites (head/neck) for heightened suspicion.",
-        )
-    if true_dx == "bkl" and row["case_type"] == "FP":
-        return (
-            "Pigmented Benign Keratosis Mimicking Melanoma (False Positive)",
-            "Low-to-Moderate: induces patient anxiety, unnecessary excisional biopsy, scarring, and dermatology referral congestion.",
-            "Dermatologist identifies classic seborrheic keratosis hallmarks (milia-like cysts, comedo-like openings, sharply demarcated borders) to safely defer biopsy.",
-        )
-    if age_grp in (">=75", "<40") or loc_grp in ("head_neck", "acral_special"):
-        return (
-            f"Subgroup Hidden Stratification ({age_grp} / {loc_grp})",
-            "Moderate-to-High: systematic underperformance on underrepresented anatomical sites or extreme age brackets exacerbates healthcare disparities.",
-            "Cross-check anatomical site-specific diagnostic criteria (e.g., parallel ridge pattern on acral skin) and consult model subgroup uncertainty warnings.",
-        )
-    return (
-        f"Inter-class Morphological Overlap ({true_dx.upper()} vs {pred_dx.upper()})",
-        "Moderate: incorrect malignancy stratification may alter triage urgency or biopsy decision.",
-        "Correlate dermoscopic score with clinical lesion evolution, palpable induration, and multi-lesion 'ugly duckling' comparison.",
-    )
-
-
-def run_interpretability_analysis(
-    *,
-    primary_ckpt: Path,
-    hybrid_ckpt: Path | None = None,
-    device_str: str = "auto",
-    n_per_group: int = 5,
-    seed: int = SEED,
-) -> dict[str, Any]:
-    """Generate 15-case TP/FN/FP visual panels, alignment statistics, and 5 failure modes."""
-    seed_everything(seed, deterministic=True)
-    device, desc = resolve_device(device_str)
-    print(f"[XAI] Device: {device} | {desc}")
-
-    sd, meta = load_checkpoint(primary_ckpt, device="cpu")
-    model = build_medical_classifier(meta["model_hparams"]).to(device).eval()
-    model.load_state_dict(sd)
-
-    hybrid_model: MedHybridTransformer | None = None
-    if hybrid_ckpt is not None and hybrid_ckpt.exists():
-        h_sd, h_meta = load_checkpoint(hybrid_ckpt, device="cpu")
-        if h_meta.get("model_hparams", {}).get("arch") == "MedHybridTransformer":
-            hybrid_model = build_medical_classifier(h_meta["model_hparams"]).to(device).eval()  # type: ignore[assignment]
-            hybrid_model.load_state_dict(h_sd)
-
-    dfs, split_info = load_split_dataframes()
-    test_df = dfs["test"].reset_index(drop=True)
-    img_sz = int(meta["model_hparams"].get("image_size", DEFAULT_IMAGE_SIZE))
-    enable_pre = bool(meta.get("enable_medical_preproc", True))
-    st = split_info["train_stats"]["medical_preproc" if enable_pre else "raw"]
-    tf = build_medical_transforms(img_sz, is_train=False, mean=st["mean"], std=st["std"])
-    cache = get_cache_dir(img_sz, enable_medical_preproc=enable_pre)
-
-    ds = HAM10000Dataset(
-        test_df,
-        image_size=img_sz,
-        enable_medical_preproc=enable_pre,
-        transform=tf,
-        cache_dir=cache if cache.exists() else None,
-        return_metadata=True,
-        load_mask=True,
-    )
-    loader = DataLoader(ds, batch_size=64, shuffle=False, num_workers=0)
-
-    cal = meta.get("calibration", {})
-    temp = float(cal.get("temperature", 1.0))
-    tau = float(cal.get("logit_adj_tau", 0.0))
-    counts = np.asarray(cal.get("train_class_counts", [1] * len(CLASS_NAMES)))
-    thr_bal = float(meta.get("clinical_thresholds_val", {}).get("balanced_youden", 0.5))
-
-    logits_list: list[torch.Tensor] = []
     with torch.inference_mode():
-        for xb, _, _ in loader:
-            logits_list.append(model(xb.to(device)).float().cpu())
-    logits_all = torch.cat(logits_list, dim=0)
-    if tau > 0.0:
-        logits_all = apply_logit_adjustment(logits_all, counts, tau)
-    probs_all = torch.softmax(logits_all / temp, dim=-1).numpy()
-    p_mal = malignant_probabilities(probs_all)
-    y_mal = test_df["is_malignant"].to_numpy()
-    pred_mal = (p_mal >= thr_bal).astype(np.int64)
+        b, c, seq_len = x_chunks.shape
+        flat = x_chunks.reshape(b * c, seq_len)
+        positions = torch.arange(seq_len, device=flat.device)
+        h = model.backbone.token_embedding(flat) + model.backbone.position_embedding(positions)
+        mask = model.backbone.causal_mask[:seq_len, :seq_len]
 
-    tp_idx = np.where((y_mal == 1) & (pred_mal == 1))[0]
-    fn_idx = np.where((y_mal == 1) & (pred_mal == 0))[0]
-    fp_idx = np.where((y_mal == 0) & (pred_mal == 1))[0]
-
-    # Pick informative cases: confident TPs, worst FNs (lowest p_mal), worst FPs (highest p_mal)
-    sel_tp = (
-        tp_idx[np.argsort(-p_mal[tp_idx])[:n_per_group]] if len(tp_idx) else np.array([], dtype=int)
-    )
-    sel_fn = (
-        fn_idx[np.argsort(p_mal[fn_idx])[:n_per_group]] if len(fn_idx) else np.array([], dtype=int)
-    )
-    sel_fp = (
-        fp_idx[np.argsort(-p_mal[fp_idx])[:n_per_group]] if len(fp_idx) else np.array([], dtype=int)
-    )
-
-    selected: list[tuple[str, int]] = (
-        [("TP", int(i)) for i in sel_tp]
-        + [("FN", int(i)) for i in sel_fn]
-        + [("FP", int(i)) for i in sel_fp]
-    )
-
-    XAI_FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    REPORTS_DIR.mkdir(parents=True, exist_ok=True)
-    gradcam = GradCAM(model, model.get_last_conv_layer())  # type: ignore[attr-defined]
-    case_records: list[dict[str, Any]] = []
-
-    for rank, (case_type, idx) in enumerate(selected, start=1):
-        x_t, y_true, info = ds[idx]
-        x_in = x_t.unsqueeze(0).to(device)
-        prob_vec = probs_all[idx]
-        pred_cls = int(np.argmax(prob_vec))
-        # Explain malignant peak class for malignant/FP cases or predicted class
-        explain_cls = pred_cls if case_type != "FN" else int(y_true)
-        cam_map, _ = gradcam.generate(x_in, target_class=explain_cls)
-
-        mask_t = info.get("mask")
-        mask_np = mask_t.numpy() if isinstance(mask_t, torch.Tensor) and mask_t.sum() > 0 else None
-        align = compute_lesion_alignment_metrics(cam_map, mask_np)
-
-        rollout_map: np.ndarray | None = None
-        if hybrid_model is not None:
-            rollout_map, _ = compute_attention_rollout(hybrid_model, x_in)
-        elif isinstance(model, MedHybridTransformer):
-            rollout_map, _ = compute_attention_rollout(model, x_in)
-
-        raw_img = np.asarray(
-            Image.open(test_df.iloc[idx]["image_path"]).convert("RGB"), dtype=np.uint8
-        )
-        vis_img = preprocess_dermoscopy_image(
-            raw_img, image_size=img_sz, enable_medical_preproc=enable_pre
-        )
-        cam_overlay = overlay_heatmap_rgb(vis_img, cam_map)
-
-        n_cols = 4 if rollout_map is not None else 3
-        fig, axes = plt.subplots(1, n_cols, figsize=(3.6 * n_cols, 3.6))
-        axes[0].imshow(vis_img)
-        if mask_np is not None:
-            axes[0].contour(mask_np, levels=[0.5], colors=["#00FF00"], linewidths=1.2)
-        axes[0].set_title(
-            f"{case_type} #{rank}: {info['image_id']}\nTrue: {info['dx'].upper()} ({info['age_group']}, {info['sex']})",
-            fontsize=8.5,
-        )
-        axes[0].axis("off")
-
-        top3 = np.argsort(-prob_vec)[:3]
-        bars_lbl = [ID_TO_DX[int(c)].upper() for c in top3]
-        bars_val = [float(prob_vec[int(c)]) for c in top3]
-        axes[1].barh(bars_lbl[::-1], bars_val[::-1], color="#0072B2")
-        axes[1].set_xlim(0, 1.0)
-        axes[1].set_title(
-            f"Pred: {ID_TO_DX[pred_cls].upper()} | P(mal)={p_mal[idx]:.2f}\n(thr={thr_bal:.2f}, dx_type={info['dx_type']})",
-            fontsize=8.5,
-        )
-        axes[1].grid(axis="x", alpha=0.3)
-
-        axes[2].imshow(cam_overlay)
-        axes[2].set_title(
-            f"Grad-CAM ({ID_TO_DX[explain_cls].upper()})\nLesion E={align['energy_in_lesion']:.2f}, IoU={align['saliency_iou_05']:.2f}",
-            fontsize=8.5,
-        )
-        axes[2].axis("off")
-
-        if rollout_map is not None:
-            axes[3].imshow(overlay_heatmap_rgb(vis_img, rollout_map))
-            r_align = compute_lesion_alignment_metrics(rollout_map, mask_np)
-            axes[3].set_title(
-                f"W2-Hybrid Attn Rollout\nLesion E={r_align['energy_in_lesion']:.2f}",
-                fontsize=8.5,
+        for layer in model.backbone.blocks.layers:
+            x_norm = layer.norm1(h)
+            attn_out, attn_w = layer.self_attn(
+                x_norm,
+                x_norm,
+                x_norm,
+                attn_mask=mask,
+                need_weights=True,
+                average_attn_weights=False,
             )
-            axes[3].axis("off")
+            captured.append(attn_w.detach().cpu())  # [C, H, L, L]
+            h = h + attn_out
+            h = h + layer._ff_block(layer.norm2(h))
 
-        fig.tight_layout()
-        panel_path = XAI_FIGURES_DIR / f"case_{rank:02d}_{case_type}_{info['image_id']}.png"
-        fig.savefig(panel_path, dpi=220, bbox_inches="tight")
-        plt.close(fig)
+    # Attention Rollout (Abnar & Zuidema 2020): multiply (0.5*I + 0.5*mean_head(A_l)) across layers
+    eye = torch.eye(seq_len).unsqueeze(0)
+    joint = None
+    for attn_w in captured:
+        a = attn_w.mean(dim=1)  # [C, L, L]
+        a = 0.5 * a + 0.5 * eye
+        a = a / a.sum(dim=-1, keepdim=True).clamp_min(1e-6)
+        joint = a if joint is None else torch.bmm(a, joint)
+    assert joint is not None
+    # Importance of each input position = mean attention received across all query positions
+    pos_imp = joint.mean(dim=1).numpy()  # [C, L]
+    return pos_imp
 
-        case_records.append(
-            {
-                "case_rank": rank,
-                "case_type": case_type,
-                "image_id": info["image_id"],
-                "lesion_id": info["lesion_id"],
-                "true_dx": info["dx"],
-                "pred_dx": ID_TO_DX[pred_cls],
-                "p_malignant": float(p_mal[idx]),
-                "age_group": info["age_group"],
-                "sex": info["sex"],
-                "localization_group": info["localization_group"],
-                "dx_type": info["dx_type"],
-                **align,
-                "panel_file": panel_path.name,
-            }
-        )
 
-    cases_df = pd.DataFrame(case_records)
-    cases_df.to_csv(REPORTS_DIR / "interpretability_15_cases.csv", index=False)
+def compute_integrated_gradients(
+    model: MedicalCharTransformerClassifier,
+    x_chunks: torch.Tensor,
+    target_class: int,
+    steps: int = 24,
+) -> np.ndarray:
+    """Compute Integrated Gradients in continuous token_embedding space -> [C, L] char attributions."""
+    model.eval()
+    with torch.no_grad():
+        emb_target = model.backbone.token_embedding(x_chunks)  # [1, C, L, D]
+        emb_base = torch.zeros_like(emb_target)
 
-    # Select 5 distinct concrete failure modes from FN & FP cases
-    failures = [r for r in case_records if r["case_type"] in ("FN", "FP")]
-    catalog: list[dict[str, Any]] = []
-    seen_archetypes: set[str] = set()
-    for rec in failures:
-        arch_name, harm, catch = _classify_failure_archetype(rec)
-        if arch_name not in seen_archetypes or len(catalog) < 5:
-            seen_archetypes.add(arch_name)
-            catalog.append(
-                {
-                    "failure_mode_id": len(catalog) + 1,
-                    "archetype": arch_name,
-                    "case_type": rec["case_type"],
-                    "image_id": rec["image_id"],
-                    "true_dx": rec["true_dx"],
-                    "pred_dx": rec["pred_dx"],
-                    "p_malignant": rec["p_malignant"],
-                    "age_group": rec["age_group"],
-                    "sex": rec["sex"],
-                    "localization_group": rec["localization_group"],
-                    "dx_type": rec["dx_type"],
-                    "energy_in_lesion": rec["energy_in_lesion"],
-                    "border_energy_ratio": rec["border_energy_ratio"],
-                    "patient_harm": harm,
-                    "clinician_detection_strategy": catch,
-                    "panel_file": rec["panel_file"],
-                }
-            )
-        if len(catalog) >= 5:
-            break
+    total_grad = torch.zeros_like(emb_target)
+    for alpha in torch.linspace(0.0, 1.0, steps=steps, device=x_chunks.device):
+        interp = (emb_base + alpha * (emb_target - emb_base)).detach().requires_grad_(True)
+        logits = model.forward_from_embeddings(interp)
+        score = logits[0, target_class]
+        grad = torch.autograd.grad(score, interp)[0]
+        total_grad += grad.detach()
 
-    (REPORTS_DIR / "failure_modes_catalog.json").write_text(
-        json.dumps(catalog, indent=2) + "\n", encoding="utf-8"
+    avg_grad = total_grad / float(steps)
+    ig = ((emb_target - emb_base) * avg_grad).sum(dim=-1).squeeze(0).abs().cpu().numpy()  # [C, L]
+    return ig
+
+
+def extract_top_clinical_terms(
+    chunks_text: list[str],
+    ig_scores: np.ndarray,
+    top_k: int = 8,
+) -> list[tuple[str, float]]:
+    """Aggregate character-level IG attributions to clinical word/dosage spans."""
+    term_scores: dict[str, list[float]] = {}
+    for c_idx, txt in enumerate(chunks_text):
+        for m in re.finditer(r"[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)?", txt):
+            tok = m.group(0)
+            if len(tok) < 2:
+                continue
+            sc = float(ig_scores[c_idx, m.start() : m.end()].mean())
+            term_scores.setdefault(tok, []).append(sc)
+    ranked = sorted(
+        ((tok, float(np.mean(vals))) for tok, vals in term_scores.items()),
+        key=lambda kv: kv[1],
+        reverse=True,
     )
-    _save_failure_modes_grid(catalog, test_df, model, gradcam, ds, device, img_sz, enable_pre)
-
-    # Quantitative summary across TP / FN / FP
-    summary = {
-        "primary_model": meta.get("run_name", primary_ckpt.stem),
-        "n_cases_evaluated": len(case_records),
-        "mean_energy_in_lesion": float(np.nanmean(cases_df["energy_in_lesion"]))
-        if len(cases_df)
-        else float("nan"),
-        "pointing_game_accuracy": float(np.nanmean(cases_df["pointing_game_hit"]))
-        if len(cases_df)
-        else float("nan"),
-        "mean_saliency_iou_05": float(np.nanmean(cases_df["saliency_iou_05"]))
-        if len(cases_df)
-        else float("nan"),
-        "mean_border_energy_ratio": float(np.nanmean(cases_df["border_energy_ratio"]))
-        if len(cases_df)
-        else float("nan"),
-        "failure_modes_documented": len(catalog),
-    }
-    (REPORTS_DIR / "interpretability_summary.json").write_text(
-        json.dumps(summary, indent=2) + "\n", encoding="utf-8"
-    )
-    print("[XAI OK]", json.dumps(summary, indent=2))
-    return summary
+    return ranked[:top_k]
 
 
-def _save_failure_modes_grid(
-    catalog: list[dict[str, Any]],
-    test_df: pd.DataFrame,
-    model: nn.Module,
-    gradcam: GradCAM,
-    ds: HAM10000Dataset,
-    device: torch.device,
-    img_sz: int,
-    enable_pre: bool,
+def plot_case_panel(
+    case_id: int,
+    category: str,
+    true_label: str,
+    pred_label: str,
+    pred_prob: float,
+    chunk_text: str,
+    attn_vec: np.ndarray,
+    ig_vec: np.ndarray,
+    top_terms: list[tuple[str, float]],
+    out_path: Path,
 ) -> None:
-    if not catalog:
-        return
-    id_to_row = {str(r["image_id"]): idx for idx, r in test_df.iterrows()}
-    n = len(catalog)
-    fig, axes = plt.subplots(n, 2, figsize=(8.5, 2.8 * n))
-    if n == 1:
-        axes = np.expand_dims(axes, axis=0)
+    """Render readable clinical interpretability panel (Attention Rollout + IG + Top Clinical Terms)."""
+    fig, axes = plt.subplots(3, 1, figsize=(11, 5.2), dpi=220, gridspec_kw={"height_ratios": [1.0, 1.0, 1.1]})
+    chars = list(chunk_text)
+    attn_norm = attn_vec / max(1e-8, float(attn_vec.max()))
+    ig_norm = ig_vec / max(1e-8, float(ig_vec.max()))
 
-    for r_idx, fm in enumerate(catalog):
-        ds_idx = id_to_row[fm["image_id"]]
-        x_t, y_true, _ = ds[ds_idx]
-        cam, _ = gradcam.generate(x_t.unsqueeze(0).to(device), target_class=int(y_true))
-        raw = np.asarray(
-            Image.open(test_df.iloc[ds_idx]["image_path"]).convert("RGB"), dtype=np.uint8
-        )
-        vis = preprocess_dermoscopy_image(raw, image_size=img_sz, enable_medical_preproc=enable_pre)
-        axes[r_idx, 0].imshow(vis)
-        axes[r_idx, 0].set_title(
-            f"FM{fm['failure_mode_id']} ({fm['case_type']}): {fm['archetype']}\n"
-            f"{fm['image_id']} | True={fm['true_dx'].upper()} Pred={fm['pred_dx'].upper()} P(mal)={fm['p_malignant']:.2f}",
-            fontsize=8,
-        )
-        axes[r_idx, 0].axis("off")
+    axes[0].imshow(attn_norm[None, :], aspect="auto", cmap="YlOrRd", vmin=0, vmax=1)
+    axes[0].set_yticks([])
+    axes[0].set_xticks(range(len(chars)), chars, fontsize=6.5, family="monospace")
+    axes[0].set_title(
+        f"Case #{case_id} [{category}] | True: {true_label} | Pred: {pred_label} (p={pred_prob:.3f}) — Attention Rollout",
+        fontsize=9,
+    )
 
-        axes[r_idx, 1].imshow(overlay_heatmap_rgb(vis, cam))
-        axes[r_idx, 1].set_title(
-            f"Grad-CAM | Lesion E={fm['energy_in_lesion']:.2f} | Border E={fm['border_energy_ratio']:.2f}",
-            fontsize=8,
-        )
-        axes[r_idx, 1].axis("off")
+    axes[1].imshow(ig_norm[None, :], aspect="auto", cmap="PuBu", vmin=0, vmax=1)
+    axes[1].set_yticks([])
+    axes[1].set_xticks(range(len(chars)), chars, fontsize=6.5, family="monospace")
+    axes[1].set_title("Integrated Gradients (Character Attribution in Embedding Space)", fontsize=9)
+
+    terms = [t for t, _ in top_terms][::-1]
+    vals = [v for _, v in top_terms][::-1]
+    axes[2].barh(terms, vals, color="#2b6cb0")
+    axes[2].set_xlabel("Mean Integrated Gradients Attribution")
+    axes[2].set_title("Top Attributed Clinical Terms / Dosages Across Document Chunks", fontsize=9)
+    axes[2].grid(axis="x", alpha=0.25)
 
     fig.tight_layout()
-    fig.savefig(FIGURES_DIR / "failure_modes_grid.png", dpi=260, bbox_inches="tight")
+    fig.savefig(out_path)
     plt.close(fig)
 
 
-def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="Workshop 6 Clinical Interpretability & Failure Modes."
-    )
-    parser.add_argument(
-        "--primary-ckpt",
-        type=str,
-        default=str(CHECKPOINTS_DIR / "a1_resnet18_imagenet_finetune.pt"),
-    )
-    parser.add_argument(
-        "--hybrid-ckpt",
-        type=str,
-        default=str(CHECKPOINTS_DIR / "a1_med_hybrid_w2_finetune.pt"),
-    )
-    parser.add_argument("--n-per-group", type=int, default=5)
-    parser.add_argument("--device", default="auto", choices=DEVICE_CHOICES)
-    parser.add_argument("--seed", type=int, default=SEED)
-    args = parser.parse_args()
+def run_interpretability(device: torch.device) -> dict[str, Any]:
+    seed_everything(SEED)
+    ensure_dirs()
+    med_vocab = read_medical_vocab()
+    itos = med_vocab["itos"]
+    te_df = pd.read_parquet(PROCESSED_DIR / "test.parquet")
+    te5 = te_df[te_df["y_top5"] >= 0].reset_index(drop=True)
 
-    run_interpretability_analysis(
-        primary_ckpt=Path(args.primary_ckpt),
-        hybrid_ckpt=Path(args.hybrid_ckpt) if args.hybrid_ckpt else None,
-        device_str=args.device,
-        n_per_group=args.n_per_group,
-        seed=args.seed,
+    sd5, meta5 = load_checkpoint(CHECKPOINTS_DIR / "w6_polished_nn_task_a1_top5.pt", device="cpu")
+    model = MedicalCharTransformerClassifier(**meta5["hparams"])
+    model.load_state_dict(sd5)
+    model = model.to(device).eval()
+
+    n_chunks = int(meta5["n_chunks"])
+    ds5 = ClinicalDocChunkDataset(
+        te5["transcription"].tolist(), te5["y_top5"].to_numpy(), med_vocab["stoi"], n_chunks=n_chunks, jitter=False, seed=SEED
     )
+    logits_nn, y_true = predict_classifier(model, DataLoader(ds5, batch_size=64, shuffle=False), device)
+    probs_nn = softmax(logits_nn / float(meta5["temperature_nn"]), axis=1)
+
+    tf_pipe = joblib.load(CHECKPOINTS_DIR / "w6_polished_tfidf_task_a1_top5.joblib")
+    probs_tf = softmax(
+        np.log(np.clip(tf_pipe.predict_proba(te5["transcription"].tolist()), 1e-6, 1.0)) / float(meta5["temperature_tfidf"]),
+        axis=1,
+    )
+    alpha = float(meta5["hybrid_alpha_nn"])
+    probs_hyb = alpha * probs_nn + (1.0 - alpha) * probs_tf
+    preds_hyb = probs_hyb.argmax(axis=1)
+
+    # Select 12 diverse test cases: 6 TP (covering all 5 specialties + high dose count) + 6 errors (FP/FN)
+    correct_idx = np.flatnonzero(preds_hyb == y_true)
+    wrong_idx = np.flatnonzero(preds_hyb != y_true)
+
+    selected: list[tuple[int, str]] = []
+    for cls_id in range(5):
+        cls_corr = [i for i in correct_idx if y_true[i] == cls_id]
+        if cls_corr:
+            # Prefer a note with numeric dosages for richer clinical inspection
+            cls_corr.sort(key=lambda i: int(te5.loc[i, "dose_count"]), reverse=True)
+            selected.append((int(cls_corr[0]), "True Positive"))
+    # Add 1 extra high-dose TP
+    extra_tp = [i for i in correct_idx if i not in {s[0] for s in selected}]
+    if extra_tp:
+        extra_tp.sort(key=lambda i: int(te5.loc[i, "dose_count"]), reverse=True)
+        selected.append((int(extra_tp[0]), "True Positive (High-Dose)"))
+
+    # Add up to 6 misclassifications (FP/FN) sorted by highest confidence error
+    wrong_sorted = sorted(wrong_idx.tolist(), key=lambda i: float(probs_hyb[i, preds_hyb[i]]), reverse=True)
+    for i in wrong_sorted[:6]:
+        selected.append((int(i), "Error (FP/FN)"))
+
+    cases_summary: list[dict[str, Any]] = []
+    failure_modes: list[dict[str, Any]] = []
+
+    for rank, (idx, cat) in enumerate(selected, start=1):
+        txt = str(te5.loc[idx, "transcription"])
+        true_cls = int(y_true[idx])
+        pred_cls = int(preds_hyb[idx])
+        pred_prob = float(probs_hyb[idx, pred_cls])
+
+        chunks_np = sample_doc_chunks(txt, med_vocab["stoi"], n_chunks=n_chunks, window_size=LM_WINDOW_SIZE)
+        x_t = torch.from_numpy(chunks_np).unsqueeze(0).to(device)
+
+        attn_rollout = compute_attention_rollout(model, x_t)  # [C, L]
+        ig_scores = compute_integrated_gradients(model, x_t, target_class=pred_cls, steps=20)  # [C, L]
+
+        chunks_text = ["".join(itos[i] for i in row.tolist()) for row in chunks_np]
+        best_chunk = int(np.argmax(ig_scores.mean(axis=1)))
+        top_terms = extract_top_clinical_terms(chunks_text, ig_scores, top_k=8)
+
+        fig_path = INTERP_DIR / f"case_{rank:02d}_doc{int(te5.loc[idx, 'doc_id'])}.png"
+        plot_case_panel(
+            case_id=int(te5.loc[idx, "doc_id"]),
+            category=cat,
+            true_label=TOP5_SPECIALTIES[true_cls],
+            pred_label=TOP5_SPECIALTIES[pred_cls],
+            pred_prob=pred_prob,
+            chunk_text=chunks_text[best_chunk],
+            attn_vec=attn_rollout[best_chunk],
+            ig_vec=ig_scores[best_chunk],
+            top_terms=top_terms,
+            out_path=fig_path,
+        )
+
+        record = {
+            "rank": rank,
+            "doc_id": int(te5.loc[idx, "doc_id"]),
+            "category": cat,
+            "true_specialty": TOP5_SPECIALTIES[true_cls],
+            "pred_specialty": TOP5_SPECIALTIES[pred_cls],
+            "hybrid_confidence": round(pred_prob, 4),
+            "nn_pred": TOP5_SPECIALTIES[int(probs_nn[idx].argmax())],
+            "dose_count": int(te5.loc[idx, "dose_count"]),
+            "char_len": int(te5.loc[idx, "char_len"]),
+            "top_attributed_terms": [t for t, _ in top_terms[:6]],
+            "excerpt": txt[:260].replace("\n", " "),
+            "figure": str(fig_path.relative_to(REPO_ROOT)),
+        }
+        cases_summary.append(record)
+
+        if cat.startswith("Error") and len(failure_modes) < 5:
+            failure_modes.append(
+                {
+                    **record,
+                    "clinical_risk": (
+                        f"Misrouting a {TOP5_SPECIALTIES[true_cls]} note to {TOP5_SPECIALTIES[pred_cls]} "
+                        "can delay specialist triage, surgical scheduling, or appropriate medication reconciliation."
+                    ),
+                    "clinician_detection": (
+                        "Attending physician or clinical pharmacist catches mismatch immediately upon reviewing "
+                        "the operative/procedure context, anatomical site, and active medication list."
+                    ),
+                }
+            )
+
+    payload = {
+        "n_cases_analyzed": len(cases_summary),
+        "n_failure_modes_documented": len(failure_modes),
+        "cases": cases_summary,
+        "failure_modes": failure_modes,
+    }
+    (INTERP_DIR / "interpretability_summary.json").write_text(
+        json.dumps(payload, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"[interpretability] Generated {len(cases_summary)} clinical XAI panels and {len(failure_modes)} failure modes.")
+    return payload
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Workshop 6.1 Phase 5: Clinical Interpretability")
+    parser.add_argument("--device", default="auto")
+    args = parser.parse_args()
+    device, _ = resolve_device(args.device)
+    run_interpretability(device)
 
 
 if __name__ == "__main__":

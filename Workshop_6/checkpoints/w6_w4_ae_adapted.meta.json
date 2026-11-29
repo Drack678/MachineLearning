@@ -1,0 +1,11 @@
+{
+  "hparams": {
+    "vocab_size": 89,
+    "z_dim": 128,
+    "variational": false,
+    "emb_dim": 64,
+    "d_model": 192,
+    "seq_len": 80
+  },
+  "clean_recon_acc": 0.3634277284145355
+}

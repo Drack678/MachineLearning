@@ -1,0 +1,42 @@
+{
+  "train_total_chars": 4869420,
+  "w1_vocab_size": 76,
+  "medical_vocab_size": 89,
+  "w1_unk_rate_train": 0.005112723897301937,
+  "medical_unk_rate_train": 8.009167416242591e-06,
+  "w1_missing_digits": [
+    "0",
+    "8",
+    "9"
+  ],
+  "train_digit_counts": {
+    "0": 11152,
+    "1": 10394,
+    "2": 8656,
+    "3": 5079,
+    "4": 4753,
+    "5": 5887,
+    "6": 3231,
+    "7": 2623,
+    "8": 2789,
+    "9": 2667
+  },
+  "new_medical_chars": [
+    "0",
+    "8",
+    "9",
+    "/",
+    "%",
+    "+",
+    "=",
+    "<",
+    ">",
+    "#",
+    "*",
+    "_",
+    "\u2019"
+  ],
+  "med_section_docs": 69,
+  "w1_unk_rate_med_sections": 0.012630189924124605,
+  "medical_unk_rate_med_sections": 0.0
+}

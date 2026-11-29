@@ -1,145 +1,83 @@
-# Workshop No. 6 — Medical Domain Adaptation & Clinical Integration (Group 8)
+# Workshop 6.1 — Medical Domain Adaptation & Clinical Integration (Part C)
 
-**Course:** Machine Learning (Semester 2026-III) — Universidad Distrital Francisco José de Caldas  
-**Original Domain (Workshops 1–5):** Character-level autoregressive text modeling on `flwrlabs/shakespeare`  
-**Target Medical Domain (Workshop 6):** Dermatoscopic skin lesion classification & malignancy triage on **HAM10000 / ISIC 2018 Task 3**  
-**Release Tag Target:** `v1.0-medical-final`
+**Team 8** | Original Domain: `flwrlabs/shakespeare` (character-level, `WINDOW_SIZE=80`, `vocab=76`) → Target Domain: **Clinical Transcriptions & Prescriptions (MTSamples, de-identified)**.
 
----
+## 1. Repository Transfer-Value Audit (`W1–W5`)
 
-## 1. Medical Dataset & Provenance
+| Source Model | Transfer Verdict | Role in Workshop 6.1 |
+| :--- | :---: | :--- |
+| **W1 Classical Baselines** (`sklearn` Pipelines) | **Adapt Methodology + Zero-Shot LM** | Zero-shot next-char LM check + full-document medical TF-IDF (`word (1,2) + char (3,5)`) classical baseline & hybrid component. |
+| **W2 `CharTransformer`** (`checkpoints/model_best.pt`, 3.2M params) | **Primary Transfer Backbone** | Zero-shot domain-shift measurement, index-preserving vocab surgery (`76 → 89`), clinical LM fine-tuning, and multi-chunk attention-pooled clinical classification. |
+| **W4 `SeqTextAutoencoder`** (`ae_best.pt`, `vae_best.pt`) | **Partial Value (Coarse OOD Gate)** | Near-perfect (`ROC-AUC = 1.0000`) on coarse corrupted/garbled clinical notes; honestly bounded (`ROC-AUC = 0.66–0.68`) on subtle 1–2 char dosage/unit swaps (`mg ↔ mcg`, `10×`). |
+| **W3 Double+Dueling DQN** (`agent_best.pt`) | **Rejected (Negative Transfer)** | Reward hacking favors lexical novelty & penalizes repetition; `WORD_CHARS` strips digits `0–9` and dosage symbols (`/`, `%`). Unsafe for clinical prescriptions. |
+| **W5 1D GAN / WGAN-GP** (`gan_*_best.pt`) | **Rejected (Negative Transfer)** | Severe mode collapse (Vanilla PPL `83.4`) and incoherent noise (WGAN-GP PPL `20,259`); unacceptable clinical risk of fabricating invalid drug names or doses. |
 
-- **Dataset:** HAM10000 (*Human Against Machine with 10000 training images*) — Tschandl et al., *Scientific Data* (2018)
-- **Official Source:** [Harvard Dataverse — doi:10.7910/DVN/DBW86T](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/DBW86T) (v4.0, CC BY-NC 4.0)
-- **Scope:** 10,015 dermatoscopic images from 7,470 unique pigmented skin lesions across 7 diagnostic classes (`akiec`, `bcc`, `bkl`, `df`, `mel`, `nv`, `vasc`; 58.3:1 imbalance ratio; 19.5% malignant/premalignant)
-- **Clinical Metadata Used for Fairness Audits:** `lesion_id`, `age`, `sex`, `localization`, and `dx_type` (`histo`, `follow_up`, `consensus`, `confocal`)
-- **Anatomical Validation Masks:** Official Tschandl pixel-level lesion segmentation masks (`HAM10000_segmentations_lesion_tschandl.zip`) used to quantitatively score Grad-CAM and Attention Rollout alignment against lesion anatomy.
-
----
-
-## 2. Repository Structure (`Workshop_6/`)
+## 2. Directory Structure (Strictly Isolated from `W1–W5`)
 
 ```text
-Workshop_6/
-├── README.md                              # Reproduction & clinical documentation (this file)
-├── requirements.txt                       # Pinned Python dependencies (ROCm-safe; install PyTorch first)
-├── .gitignore                             # Ignores raw/processed caches; preserves splits, checkpoints & reports
-├── scripts/
-│   └── run_all_rocm.sh                    # Single-command end-to-end pipeline for AMD RX 9060 XT (ROCm)
+Workshop_6.1/
 ├── src/
-│   ├── __init__.py
-│   ├── config.py                          # Constants, Dataverse IDs/MD5, clinical classes & thresholds
-│   ├── medical_preprocessing.py           # Dataverse download, lesion-grouped splits, DullRazor, Shades of Gray, DICOM PHI audit
-│   ├── transfer.py                        # MedHybridTransformer (W2), ResNet18Medical, MedConvVAE2D (W4), MedCondWGANGP2D (W5) & A1-A4
-│   ├── medical_metrics.py                 # Sens/Spec/PPV/NPV, Temp Scaling, Thresholds, DCA, Fairness & PSI/KS Drift
-│   ├── interpretability.py                # Grad-CAM, Attention Rollout, Tschandl mask alignment, 15 cases & 5 failure modes
-│   ├── evaluate_medical.py                # Checkpoint-only reproducible test evaluation & Master W1-W6 Table
-│   └── build_report_assets.py             # Auto-generates LaTeX tables & metric macros from verified CSV/JSON outputs
+│   ├── config.py                  # Paths, constants, Top-5 & Binary triage definitions
+│   ├── medical_preprocessing.py   # MTSamples download, SHA-256, Pandera, PHI audit, splits, vocab, W1 baselines
+│   ├── medical_models.py          # Vocab surgery (76->89), multi-chunk AttentionPool classifier, W4 surgery
+│   ├── transfer.py                # Zero-shot shift, LM transfer, 4 mandatory ablations, W4 anomaly benchmark
+│   ├── tune_optuna.py             # Leakage-free Optuna TPE + MedianPruner on train_cv + hybrid fusion
+│   ├── verify_autoresearch.py     # Fast single-scalar Autoresearch Verify script (<10s, test untouched)
+│   ├── medical_metrics.py         # Clinical metrics, ECE/Brier, DCA Net Benefit, doc-clustered bootstrap CI
+│   ├── evaluate_medical.py        # Single-pass held-out test eval, thresholds, hidden stratification, Master Table
+│   ├── interpretability.py        # Attention Rollout + Embedding Integrated Gradients (12 cases + 5 failure modes)
+│   ├── build_schematics.py        # Architecture & FDA SaMD clinical monitoring diagrams
+│   └── build_report_pdf.py        # Compiles reports/group8_medical_final_report.pdf
 ├── tests/
-│   ├── test_workshop6_preprocessing.py    # Zero lesion leakage, DullRazor/SoG, hue=0 augs, DICOM PHI checks
-│   ├── test_workshop6_transfer.py         # W2->W6 block weight transfer, overfit smoke test, VAE, 2nd-order WGAN-GP
-│   ├── test_workshop6_metrics.py          # Exact clinical metrics, Temp Scaling, DCA, fairness alerts, PSI/KS drift
-│   └── test_workshop6_interpretability.py # Grad-CAM hook cleanup, Attention Rollout, lesion alignment metrics
-├── data/
-│   └── splits.json                        # Deterministic 70/15/15 lesion-grouped split manifest (zero leakage)
-├── checkpoints/                           # Pure tensor checkpoints (*.pt loaded with weights_only=True + *.meta.json)
-└── reports/
-    ├── group8_medical_final_report.pdf    # Final compiled 20-30 page scientific report (after pipeline run)
-    ├── figures/                           # 300-dpi publication figures & 15 interpretability panels
-    └── latex/                             # Modular LaTeX sources, TikZ diagrams, and 39 verified BibTeX citations
+│   ├── test_medical_data.py       # Zero cluster leakage, W1 invariants intact, vocab prefix alignment
+│   └── test_transfer_contracts.py # Embedding surgery, forward/IG gradients, W4 surgery contracts
+├── checkpoints/                   # Pure CPU state_dicts (weights_only=True) + .meta.json & .joblib
+├── data/                          # Isolated MTSamples raw/processed splits & medical_vocab.json
+├── reports/
+│   ├── group8_medical_final_report.pdf
+│   ├── references.bib             # 27 verified peer-reviewed citations with DOIs
+│   ├── figures/                   # 300 DPI clinical evaluation, ablation, fairness & schematic plots
+│   └── interpretability/          # 12 XAI case panels + 5 documented failure modes
+└── requirements.txt
 ```
 
----
+## 3. Reproducible End-to-End Execution
 
-## 3. Environment Setup (AMD Radeon RX 9060 XT — ROCm)
-
-Run all commands from the **repository root** (`MachineLearning/`).
-
-### Option A — AMD Radeon RX 9060 XT (RDNA 4 / `gfx1200`, ROCm — Recommended)
 ```bash
-python3 -m venv Workshop_6/.venv_rocm
-source Workshop_6/.venv_rocm/bin/activate
+PY="Workshop_6/.venv/bin/python"
 
-# 1. Install PyTorch + Torchvision ROCm wheels FIRST (do not overwrite with CPU wheel)
-python -m pip install --upgrade pip
-python -m pip install --index-url https://stable.repo.amd.com/rocm/whl-next/ \
-    "torch[device-gfx1200]" torchvision
+# Phase 1: Download MTSamples, PHI/Pandera audit, deduplicated grouped splits, medical vocab & W1 baselines
+"$PY" Workshop_6.1/src/medical_preprocessing.py
 
-# 2. Install Workshop 6 medical & evaluation libraries
-python -m pip install -r Workshop_6/requirements.txt
-python -m pip install --no-deps -e .
+# Phase 2: Zero-shot shift, clinical LM transfer, 4 mandatory ablations & W4 anomaly boundary
+"$PY" Workshop_6.1/src/transfer.py --run all --epochs 3 --lm-epochs 3
 
-# 3. Verify GPU & 2nd-order autograd (WGAN-GP)
-python -m Workshop_5.src.check_gpu --device rocm
+# Phase 3: Optuna Bayesian polishing (internal train_cv) + Autoresearch Verify + Guard tests
+"$PY" Workshop_6.1/src/tune_optuna.py --tfidf-trials 16 --nn-trials 3 --final-epochs 3
+"$PY" Workshop_6.1/src/verify_autoresearch.py
+"$PY" -m pytest Workshop_6.1/tests/ tests/test_invariants.py -v
+
+# Phase 4: Held-out Test Evaluation (single pass), thresholds, DCA, hidden stratification & Master Table
+"$PY" Workshop_6.1/src/evaluate_medical.py
+
+# Phase 5: Clinical Interpretability (Attention Rollout + Integrated Gradients + 5 failure modes)
+"$PY" Workshop_6.1/src/interpretability.py
+
+# Phase 6: Schematics & Final English Scientific PDF Report (group8_medical_final_report.pdf)
+"$PY" Workshop_6.1/src/build_schematics.py
+"$PY" Workshop_6.1/src/build_report_pdf.py
 ```
 
-### Option B — CPU / NVIDIA CUDA Fallback
-```bash
-python3 -m venv Workshop_6/.venv
-source Workshop_6/.venv/bin/activate
-python -m pip install torch torchvision
-python -m pip install -r Workshop_6/requirements.txt
-```
+## 4. Autoresearch Polishing Configuration
 
----
+- **Scope:** `Workshop_6.1/src/transfer.py`, `Workshop_6.1/src/medical_models.py` *(preprocessing, splits, and tests are strictly read-only Guard invariants)*.
+- **Metric:** Single-scalar penalized validation score `SCORE = mean_acc - 2*max(0, 0.80 - f1_macro) - 2*max(0, 0.85 - sensitivity)` (higher is better).
+- **Verify:** `Workshop_6/.venv/bin/python Workshop_6.1/src/verify_autoresearch.py`
+- **Guard:** `Workshop_6/.venv/bin/python -m pytest Workshop_6.1/tests/ tests/test_invariants.py -q && Workshop_6/.venv/bin/ruff check Workshop_6.1/src/`
 
-## 4. Reproducing All Experiments, Checkpoints, and Report
+## 5. Release Checklist (`v1.0-medical-final`)
 
-### Full End-to-End Execution on AMD RX 9060 XT (~45–60 min total, ≤4.5 GB VRAM)
-```bash
-PYTHON_BIN=Workshop_6/.venv_rocm/bin/python \
-DEVICE=rocm PROFILE=rocm-rx9060 IMAGE_SIZE=224 EPOCHS=25 \
-bash Workshop_6/scripts/run_all_rocm.sh
-```
-
-### Step-by-Step Execution
-```bash
-# 1. Download HAM10000 from Harvard Dataverse, verify MD5/SHA-256, create lesion-grouped splits & cache
-python -m Workshop_6.src.medical_preprocessing --download --prepare --image-size 224
-
-# 2. Run unit & invariant tests (zero leakage, DICOM PHI audit, W2->W6 transfer, metrics, XAI)
-pytest Workshop_6/tests/ -v
-
-# 3. Train all 4 Ablations (A1-A4) + W4 MedConvVAE2D + W5 MedCondWGANGP2D
-python -m Workshop_6.src.transfer --run all --device rocm --profile rocm-rx9060 --epochs 25
-
-# 4. Reproduce 100% of clinical test metrics, fairness audit, drift simulation & Master W1-W6 Table from checkpoints
-python -m Workshop_6.src.evaluate_medical --device rocm --n-boot 1000
-
-# 5. Generate Grad-CAM, Attention Rollout, 15 TP/FN/FP panels, anatomical alignment & 5 failure modes
-python -m Workshop_6.src.interpretability --device rocm --n-per-group 5
-
-# 6. Auto-populate LaTeX tables & macros from verified CSV/JSON reports
-python -m Workshop_6.src.build_report_assets
-```
-
-### Fast Reproduction Directly From Submitted Checkpoints (No Retraining)
-Once `Workshop_6/checkpoints/*.pt` and `Workshop_6/data/splits.json` are present alongside the downloaded HAM10000 images, reproduce every reported test metric, figure, and interpretability panel without retraining:
-```bash
-python -m Workshop_6.src.evaluate_medical --device auto --n-boot 1000
-python -m Workshop_6.src.interpretability --device auto --n-per-group 5
-python -m Workshop_6.src.build_report_assets
-```
-
-### Compiling the Final PDF Report (`group8_medical_final_report.pdf`)
-```bash
-cd Workshop_6/reports/latex
-pdflatex -interaction=nonstopmode main.tex
-bibtex main
-pdflatex -interaction=nonstopmode main.tex
-pdflatex -interaction=nonstopmode main.tex
-cp main.pdf ../group8_medical_final_report.pdf
-```
-
----
-
-## 5. Summary of Honest Domain Transfer Findings (W1–W5 → W6)
-
-| Source | Transferred / Evaluated Component | Outcome |
-|---|---|---|
-| `shared/` | `device.py`, `checkpoints.py` (`weights_only=True`), `metrics.py` | **Direct Reuse** — portable ROCm/CUDA/CPU AMP and safe serialization |
-| Workshop 1 | `GroupShuffleSplit` by entity (`character_id` → `lesion_id`) | **Methodological Transfer** — guarantees zero lesion leakage |
-| Workshop 2 | Pre-LN Transformer blocks (`MedHybridTransformer`) + post-hoc Logit Adjustment | **Hybrid Transfer + Negative Control** — architecture & logit adjustment transfer; frozen Shakespeare text blocks serve as honest negative feature-reuse control in A1 |
-| Workshop 3 | `TextGenerationEnv` + `Double+Dueling DQN` | **Honest Negative (Rejected)** — static single-step diagnosis is not a lexical MDP |
-| Workshop 4 | `ResConv` + FiLM + Free Bits + Cyclical KL (`MedConvVAE2D`) | **1D→2D Adaptation** — benign-trained anomaly/OOD detector |
-| Workshop 5 | FP32 WGAN-GP + classifier-filtered augmentation (`MedCondWGANGP2D`) | **1D→2D Adaptation (A4)** — continuous `tanh` replaces Gumbel-ST; empirically tested on rare classes |
+- [x] `tests/test_invariants.py` and `Workshop_6.1/tests/` pass with zero leakage.
+- [x] Held-out test set evaluated once with document-clustered bootstrap 95% CIs.
+- [x] `Workshop_6.1/reports/group8_medical_final_report.pdf` compiled with 12 sections, Section 10 ≥600 words, and ≥25 verified DOI references.
+- [ ] Ready to commit and tag: `git tag -a v1.0-medical-final -m "Workshop 6.1 Medical Domain Adaptation Final"`

@@ -1,1039 +1,548 @@
-"""Medical imaging data handling, dermatoscopic preprocessing, leakage-free splits, and DICOM PHI audit.
-
-Implements Phase 1 of Workshop 6 (HAM10000 / ISIC 2018 Task 3):
-- Reproducible download from Harvard Dataverse (doi:10.7910/DVN/DBW86T) with MD5 & SHA-256 verification.
-- Patient/lesion-grouped 70/15/15 splits (`GroupShuffleSplit` by `lesion_id`) with zero leakage checks.
-- Modality-specific dermoscopy preprocessing: circular vignette cropping, DullRazor morphological hair
-  removal (Black-Hat + Telea inpainting), and Shades of Gray color constancy (Minkowski p=6).
-- Clinically valid dermoscopy data augmentations (dihedral group D4, bounded brightness/contrast, no hue shift).
-- Class imbalance utilities: Class-Balanced weights, Focal Loss, and train-only WeightedRandomSampler.
-- Clinical DICOM interoperability (`pydicom 3.0.2`): strict technical-tag allowlist, Modality/VOI LUT
-  handling, and recursive HIPAA Safe Harbor PHI cleanliness audit.
-"""
+"""Phase 1: MTSamples download, PHI/data validation, leakage-free splits, medical vocab & W1 baselines."""
 
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
+import re
 import sys
-import zipfile
-from datetime import UTC, datetime
+import urllib.request
+from collections import Counter
 from pathlib import Path
 from typing import Any
 
-import cv2
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+import joblib
 import numpy as np
 import pandas as pd
-import pydicom
-import requests
-import torch
-from PIL import Image
-from pydicom.dataset import Dataset, FileDataset, FileMetaDataset
-from pydicom.pixels import apply_modality_lut, apply_voi_lut
-from pydicom.uid import ExplicitVRLittleEndian, VLPhotographicImageStorage, generate_uid
-from sklearn.model_selection import GroupShuffleSplit
-from torch import nn
-from torch.utils.data import Dataset as TorchDataset
-from torch.utils.data import WeightedRandomSampler
-from torchvision import transforms
+import pandera.pandas as pa
+from sklearn.calibration import CalibratedClassifierCV
+from sklearn.feature_extraction.text import TfidfVectorizer
+from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import accuracy_score, f1_score, roc_auc_score
+from sklearn.model_selection import StratifiedGroupKFold
+from sklearn.naive_bayes import ComplementNB
+from sklearn.pipeline import FeatureUnion, Pipeline
+from sklearn.svm import LinearSVC
 
-W6_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = Path(__file__).resolve().parent
+W6_ROOT = SRC_DIR.parent
 REPO_ROOT = W6_ROOT.parent
-if str(REPO_ROOT) not in sys.path:
-    sys.path.insert(0, str(REPO_ROOT))
+for _p in (REPO_ROOT, SRC_DIR):
+    if str(_p) not in sys.path:
+        sys.path.insert(0, str(_p))
 
-from shared.device import seed_everything  # noqa: E402
-from Workshop_6.src.config import (  # noqa: E402
-    AGE_BUCKETS,
-    CHECKSUMS_FILE,
-    CLASS_NAMES,
-    DATASET_META_FILE,
-    DATAVERSE_BASE_URL,
-    DATAVERSE_DATASET_URL,
-    DATAVERSE_FILES,
-    DEFAULT_IMAGE_SIZE,
-    DX_TO_ID,
-    FIGURES_DIR,
-    HAM10000_DOI,
-    IMAGENET_MEAN,
-    IMAGENET_STD,
-    LOCALIZATION_GROUPS,
-    MALIGNANT_CLASSES,
-    NUM_CLASSES,
+from config import (  # noqa: E402
+    CHECKPOINTS_DIR,
+    CV_FOLDS,
+    MEDICAL_SPLITS_FILE,
+    MEDICAL_VOCAB_FILE,
+    MTSAMPLES_URLS,
     PROCESSED_DIR,
-    RAW_DATA_DIR,
-    RAW_IMAGES_DIR,
-    RAW_MASKS_DIR,
+    RAW_CHECKSUMS_FILE,
+    RAW_MTSAMPLES_CSV,
+    REPORTS_DIR,
     SEED,
-    SPLITS_FILE,
-    to_relative_path,
+    SURGICAL_PROCEDURAL_SPECIALTIES,
+    TOP5_SPECIALTIES,
+    W1_VOCAB_FILE,
+    ensure_dirs,
 )
 
-HTTP_HEADERS = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Workshop6-MedicalAI-Research/1.0"}
+from shared.config import verify_data_invariants  # noqa: E402
+from shared.device import seed_everything  # noqa: E402
 
-# Strict allowlist of non-PHI technical tags for clinical DICOM inspection (pydicom skill guideline)
-DICOM_TECHNICAL_ALLOWLIST: tuple[str, ...] = (
-    "SOPClassUID",
-    "Modality",
-    "Rows",
-    "Columns",
-    "BitsAllocated",
-    "BitsStored",
-    "SamplesPerPixel",
-    "PhotometricInterpretation",
-    "NumberOfFrames",
-    "RescaleSlope",
-    "RescaleIntercept",
-    "WindowCenter",
-    "WindowWidth",
+# Regexes for clinical dosage density, medication blocks, boilerplate headers, and PHI checks
+DOSAGE_PATTERN = re.compile(
+    r"\b\d+(?:\.\d+)?\s*(?:mg|mcg|g|gm|mL|ml|L|units?|IU|mEq|%|mmHg|bpm|q\d+h)\b",
+    re.IGNORECASE,
+)
+MED_SECTION_PATTERN = re.compile(
+    r"(?:DISCHARGE\s+MEDICATIONS?|CURRENT\s+MEDICATIONS?|MEDICATIONS?|PRESCRIPTIONS?|HOME\s+MEDICATIONS?)\s*:\s*(.{20,600}?)(?=\n[A-Z][A-Z\s/]{3,}:|\Z)",
+    re.IGNORECASE | re.DOTALL,
+)
+HEADER_STRIP_PATTERN = re.compile(
+    r"\b(?:PREOPERATIVE\s+DIAGNOS(?:IS|ES)|POSTOPERATIVE\s+DIAGNOS(?:IS|ES)|"
+    r"PROCEDURES?\s+PERFORMED|OPERATIVE\s+PROCEDURE|PROCEDURE|OPERATION|"
+    r"INDICATIONS?\s+FOR\s+SURGERY|SURGEON|ANESTHESIA|FINDINGS|DESCRIPTION\s+OF\s+PROCEDURE|"
+    r"REASON\s+FOR\s+CONSULTATION|CHIEF\s+COMPLAINT|HISTORY\s+OF\s+PRESENT\s+ILLNESS|"
+    r"EXAM(?:INATION)?|IMPRESSION|TECHNIQUE|COMPARISON)\s*:",
+    re.IGNORECASE,
 )
 
-# Representative HIPAA Safe Harbor direct/quasi-identifier DICOM keywords to flag during PHI audit
-HIPAA_PHI_DICOM_KEYWORDS: tuple[str, ...] = (
-    "PatientName",
-    "PatientID",
-    "PatientBirthDate",
-    "PatientAddress",
-    "PatientTelephoneNumbers",
-    "OtherPatientIDs",
-    "InstitutionName",
-    "InstitutionAddress",
-    "ReferringPhysicianName",
-    "PerformingPhysicianName",
-    "OperatorsName",
-    "AccessionNumber",
-    "StudyDate",
-    "SeriesDate",
-    "AcquisitionDate",
-    "ContentDate",
-    "DeviceSerialNumber",
-)
+PHI_PATTERNS: dict[str, re.Pattern[str]] = {
+    "ssn": re.compile(r"\b\d{3}-\d{2}-\d{4}\b"),
+    "phone": re.compile(r"\b(?:\+?1[-.\s]?)?\(?\d{3}\)?[-.\s]\d{3}[-.\s]\d{4}\b"),
+    "email": re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b"),
+    "mrn": re.compile(r"\b(?:MRN|Medical\s+Record\s+#?)\s*[:#]?\s*\d{5,}\b", re.IGNORECASE),
+    "exact_date": re.compile(r"\b(?:0?[1-9]|1[0-2])/(?:0?[1-9]|[12]\d|3[01])/(?:19|20)\d{2}\b"),
+}
 
 
-# ---------------------------------------------------------------------------
-# Hashing, Download & Extraction
-# ---------------------------------------------------------------------------
-
-
-def compute_file_hash(path: Path, algorithm: str = "sha256", chunk_size: int = 1 << 20) -> str:
-    h = hashlib.new(algorithm)
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
     with path.open("rb") as fh:
-        while True:
-            chunk = fh.read(chunk_size)
-            if not chunk:
-                break
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
             h.update(chunk)
     return h.hexdigest()
 
 
-def download_file_stream(
-    url: str,
-    dest: Path,
-    *,
-    expected_md5: str | None = None,
-    timeout: int = 120,
-    force: bool = False,
-) -> Path:
-    """Download a file from Harvard Dataverse with MD5 integrity verification."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists() and not force:
-        if expected_md5 is None or compute_file_hash(dest, "md5") == expected_md5:
-            return dest
+def download_mtsamples(force: bool = False) -> Path:
+    """Download public de-identified MTSamples CSV and verify SHA-256 checksum."""
+    ensure_dirs()
+    if RAW_MTSAMPLES_CSV.exists() and not force:
+        return RAW_MTSAMPLES_CSV
 
-    tmp_path = dest.with_suffix(dest.suffix + ".part")
-    with requests.get(url, headers=HTTP_HEADERS, stream=True, timeout=timeout) as resp:
-        resp.raise_for_status()
-        with tmp_path.open("wb") as fh:
-            for chunk in resp.iter_content(chunk_size=1 << 20):
-                if chunk:
-                    fh.write(chunk)
-
-    if expected_md5 is not None:
-        actual_md5 = compute_file_hash(tmp_path, "md5")
-        if actual_md5 != expected_md5:
-            tmp_path.unlink(missing_ok=True)
-            raise ValueError(
-                f"MD5 mismatch for {dest.name}: expected {expected_md5}, got {actual_md5}"
+    last_error: Exception | None = None
+    for url in MTSAMPLES_URLS:
+        try:
+            print(f"[download] Fetching MTSamples from {url} ...")
+            req = urllib.request.Request(url, headers={"User-Agent": "Workshop6.1-MedicalNLP/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp:
+                data = resp.read()
+            if len(data) < 1_000_000:
+                raise RuntimeError(f"Downloaded payload unexpectedly small ({len(data)} bytes)")
+            RAW_MTSAMPLES_CSV.write_bytes(data)
+            digest = sha256_file(RAW_MTSAMPLES_CSV)
+            RAW_CHECKSUMS_FILE.write_text(
+                f"{digest}  {RAW_MTSAMPLES_CSV.name}\n# source_url: {url}\n",
+                encoding="utf-8",
             )
-    tmp_path.replace(dest)
-    return dest
-
-
-def download_ham10000(
-    raw_dir: Path = RAW_DATA_DIR,
-    *,
-    include_masks: bool = True,
-    force: bool = False,
-) -> dict[str, Path]:
-    """Download official HAM10000 metadata, images, and Tschandl lesion segmentations."""
-    raw_dir.mkdir(parents=True, exist_ok=True)
-    images_dir = raw_dir / "images"
-    masks_dir = raw_dir / "segmentations"
-    images_dir.mkdir(parents=True, exist_ok=True)
-    masks_dir.mkdir(parents=True, exist_ok=True)
-
-    downloaded: dict[str, Path] = {}
-    checksum_lines: list[str] = []
-
-    for fname, info in DATAVERSE_FILES.items():
-        if not include_masks and "segmentation" in fname:
-            continue
-        url = f"{DATAVERSE_BASE_URL}/{info['file_id']}"
-        dest = raw_dir / fname
-        print(f"[HAM10000] Downloading/verifying {fname} from Dataverse...")
-        download_file_stream(url, dest, expected_md5=str(info["md5"]), force=force)
-        sha256 = compute_file_hash(dest, "sha256")
-        checksum_lines.append(f"{sha256}  {fname}")
-        downloaded[fname] = dest
-
-    # Extract image archives safely (prevent zip-slip path traversal)
-    for part in ("HAM10000_images_part_1.zip", "HAM10000_images_part_2.zip"):
-        if part in downloaded:
-            _extract_images_flat(downloaded[part], images_dir, suffix=".jpg")
-
-    if include_masks and "HAM10000_segmentations_lesion_tschandl.zip" in downloaded:
-        _extract_images_flat(
-            downloaded["HAM10000_segmentations_lesion_tschandl.zip"], masks_dir, suffix=".png"
-        )
-
-    CHECKSUMS_FILE.write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
-    meta = {
-        "dataset": "HAM10000 (Human Against Machine with 10000 training images)",
-        "doi": HAM10000_DOI,
-        "url": DATAVERSE_DATASET_URL,
-        "license": "CC BY-NC 4.0 (Harvard Dataverse v4.0)",
-        "downloaded_at_utc": datetime.now(UTC).isoformat(),
-        "image_count": len(list(images_dir.glob("*.jpg"))),
-        "mask_count": len(list(masks_dir.glob("*.png"))),
-        "files": {k: to_relative_path(v) for k, v in downloaded.items()},
-    }
-    DATASET_META_FILE.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-    return downloaded
-
-
-def _extract_images_flat(zip_path: Path, target_dir: Path, *, suffix: str) -> int:
-    """Safely extract files with the expected suffix into `target_dir` without path traversal."""
-    extracted = 0
-    with zipfile.ZipFile(zip_path, "r") as zf:
-        for member in zf.infolist():
-            if member.is_dir():
-                continue
-            name = Path(member.filename).name
-            if not name.lower().endswith(suffix):
-                continue
-            out_path = target_dir / name
-            if out_path.exists() and out_path.stat().st_size == member.file_size:
-                continue
-            with zf.open(member, "r") as src, out_path.open("wb") as dst:
-                dst.write(src.read())
-            extracted += 1
-    return extracted
-
-
-# ---------------------------------------------------------------------------
-# Metadata Cleaning & Patient/Lesion-Grouped Splits (Zero Data Leakage)
-# ---------------------------------------------------------------------------
-
-
-def bucket_age(age: Any) -> str:
-    if pd.isna(age):
-        return "unknown"
-    try:
-        val = float(age)
-    except (TypeError, ValueError):
-        return "unknown"
-    for label, lo, hi in AGE_BUCKETS:
-        if lo <= val < hi:
-            return label
-    return "unknown"
-
-
-def group_localization(loc: Any) -> str:
-    if pd.isna(loc):
-        return "unknown"
-    key = str(loc).strip().lower()
-    return LOCALIZATION_GROUPS.get(key, "other")
-
-
-def load_ham10000_metadata(
-    meta_path: Path | None = None,
-    images_dir: Path = RAW_IMAGES_DIR,
-    masks_dir: Path = RAW_MASKS_DIR,
-) -> pd.DataFrame:
-    """Load and standardize HAM10000 clinical metadata table."""
-    if meta_path is None:
-        tab_path = RAW_DATA_DIR / "HAM10000_metadata.tab"
-        csv_path = RAW_DATA_DIR / "HAM10000_metadata.csv"
-        meta_path = tab_path if tab_path.exists() else csv_path
-    if not meta_path.exists():
-        raise FileNotFoundError(
-            f"HAM10000 metadata file not found at {meta_path}. "
-            "Run `python -m Workshop_6.src.medical_preprocessing --download --prepare`."
-        )
-
-    sep = "\t" if meta_path.suffix.lower() == ".tab" else ","
-    df = pd.read_csv(meta_path, sep=sep)
-    required_cols = {"lesion_id", "image_id", "dx", "dx_type", "age", "sex", "localization"}
-    missing = required_cols - set(df.columns)
-    if missing:
-        raise ValueError(f"HAM10000 metadata missing required columns: {sorted(missing)}")
-
-    df = df.copy()
-    df["lesion_id"] = df["lesion_id"].astype(str).str.strip()
-    df["image_id"] = df["image_id"].astype(str).str.strip()
-    df["dx"] = df["dx"].astype(str).str.strip().str.lower()
-    df = df[df["dx"].isin(DX_TO_ID)].drop_duplicates(subset=["image_id"]).reset_index(drop=True)
-
-    df["label"] = df["dx"].map(DX_TO_ID).astype(np.int64)
-    df["is_malignant"] = df["dx"].isin(MALIGNANT_CLASSES).astype(np.int64)
-    df["age_group"] = df["age"].apply(bucket_age)
-    df["sex"] = df["sex"].fillna("unknown").astype(str).str.strip().str.lower()
-    df["dx_type"] = df["dx_type"].fillna("unknown").astype(str).str.strip().str.lower()
-    df["localization_group"] = df["localization"].apply(group_localization)
-
-    if images_dir.exists():
-        df["image_path"] = df["image_id"].apply(lambda x: str(images_dir / f"{x}.jpg"))
-        df["image_exists"] = df["image_path"].apply(lambda p: Path(p).exists())
-    if masks_dir.exists():
-        df["mask_path"] = df["image_id"].apply(lambda x: str(masks_dir / f"{x}_segmentation.png"))
-        df["mask_exists"] = df["mask_path"].apply(lambda p: Path(p).exists())
-
-    return df
-
-
-def make_lesion_grouped_splits(
-    df: pd.DataFrame,
-    *,
-    train_ratio: float = 0.70,
-    val_ratio: float = 0.15,
-    test_ratio: float = 0.15,
-    seed: int = SEED,
-) -> dict[str, list[str]]:
-    """Create leakage-free 70/15/15 splits grouped strictly by `lesion_id`."""
-    if not np.isclose(train_ratio + val_ratio + test_ratio, 1.0, atol=1e-6):
-        raise ValueError("Split ratios must sum to 1.0")
-    if "lesion_id" not in df.columns or "image_id" not in df.columns:
-        raise ValueError("DataFrame must include 'lesion_id' and 'image_id'")
-
-    groups = df["lesion_id"].to_numpy()
-    y = df["label"].to_numpy()
-
-    gss_outer = GroupShuffleSplit(n_splits=1, test_size=(1.0 - train_ratio), random_state=seed)
-    train_idx, temp_idx = next(gss_outer.split(df, y, groups))
-
-    temp_df = df.iloc[temp_idx]
-    val_frac_of_temp = val_ratio / (val_ratio + test_ratio)
-    gss_inner = GroupShuffleSplit(
-        n_splits=1, test_size=(1.0 - val_frac_of_temp), random_state=seed + 1
-    )
-    val_rel_idx, test_rel_idx = next(
-        gss_inner.split(temp_df, temp_df["label"].to_numpy(), temp_df["lesion_id"].to_numpy())
-    )
-    val_idx = temp_idx[val_rel_idx]
-    test_idx = temp_idx[test_rel_idx]
-
-    splits = {
-        "train": sorted(df.iloc[train_idx]["lesion_id"].unique().tolist()),
-        "val": sorted(df.iloc[val_idx]["lesion_id"].unique().tolist()),
-        "test": sorted(df.iloc[test_idx]["lesion_id"].unique().tolist()),
-    }
-    verify_lesion_splits(df, splits)
-    return splits
-
-
-def verify_lesion_splits(df: pd.DataFrame, lesion_splits: dict[str, list[str]]) -> dict[str, Any]:
-    """Assert zero lesion_id and image_id leakage across train, val, and test splits."""
-    sets = {k: set(v) for k, v in lesion_splits.items()}
-    overlaps = {
-        "train&val": len(sets["train"] & sets["val"]),
-        "train&test": len(sets["train"] & sets["test"]),
-        "val&test": len(sets["val"] & sets["test"]),
-    }
-    if any(overlaps.values()):
-        raise AssertionError(f"Lesion leakage detected across splits: {overlaps}")
-
-    img_sets: dict[str, set[str]] = {}
-    counts: dict[str, dict[str, int]] = {}
-    for name in ("train", "val", "test"):
-        sub = df[df["lesion_id"].isin(sets[name])]
-        img_sets[name] = set(sub["image_id"].tolist())
-        counts[name] = {
-            "lesions": int(sub["lesion_id"].nunique()),
-            "images": int(len(sub)),
-            "malignant_images": int(sub["is_malignant"].sum()),
-        }
-
-    img_overlaps = {
-        "train&val": len(img_sets["train"] & img_sets["val"]),
-        "train&test": len(img_sets["train"] & img_sets["test"]),
-        "val&test": len(img_sets["val"] & img_sets["test"]),
-    }
-    if any(img_overlaps.values()):
-        raise AssertionError(f"Image leakage detected across splits: {img_overlaps}")
-
-    return {"lesion_overlaps": overlaps, "image_overlaps": img_overlaps, "counts": counts}
-
-
-# ---------------------------------------------------------------------------
-# Modality-Specific Dermoscopy Preprocessing (DullRazor + Shades of Gray + Crop)
-# ---------------------------------------------------------------------------
-
-
-def crop_dermoscope_vignette(img_rgb: np.ndarray, dark_threshold: int = 12) -> np.ndarray:
-    """Remove black circular dermoscope borders while preserving full lesion content."""
-    if img_rgb.ndim != 3 or img_rgb.shape[2] != 3:
-        raise ValueError(f"Expected RGB image (H, W, 3), got shape {img_rgb.shape}")
-
-    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
-    mask = gray > dark_threshold
-    if not np.any(mask):
-        return img_rgb
-
-    rows = np.where(mask.any(axis=1))[0]
-    cols = np.where(mask.any(axis=0))[0]
-    y0, y1 = int(rows[0]), int(rows[-1]) + 1
-    x0, x1 = int(cols[0]), int(cols[-1]) + 1
-
-    # Guard against degenerate over-cropping (require at least 55% of original dimensions)
-    h, w = img_rgb.shape[:2]
-    if (y1 - y0) < int(0.55 * h) or (x1 - x0) < int(0.55 * w):
-        return img_rgb
-    return img_rgb[y0:y1, x0:x1]
-
-
-def remove_hair_dullrazor(
-    img_rgb: np.ndarray,
-    *,
-    kernel_size: int = 17,
-    threshold: int = 18,
-    inpaint_radius: int = 3,
-) -> np.ndarray:
-    """Morphological DullRazor hair artifact removal (Black-Hat + Telea inpainting)."""
-    gray = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2GRAY)
-    kernel = cv2.getStructuringElement(cv2.MORPH_CROSS, (kernel_size, kernel_size))
-    blackhat = cv2.morphologyEx(gray, cv2.MORPH_BLACKHAT, kernel)
-    _, hair_mask = cv2.threshold(blackhat, threshold, 255, cv2.THRESH_BINARY)
-
-    # Cap inpainted area to avoid erasing darkly pigmented lesions (safety guard: <=15% pixels)
-    hair_fraction = float((hair_mask > 0).mean())
-    if hair_fraction == 0.0 or hair_fraction > 0.15:
-        return img_rgb
-
-    bgr = cv2.cvtColor(img_rgb, cv2.COLOR_RGB2BGR)
-    cleaned_bgr = cv2.inpaint(bgr, hair_mask, inpaint_radius, cv2.INPAINT_TELEA)
-    return cv2.cvtColor(cleaned_bgr, cv2.COLOR_BGR2RGB)
-
-
-def shades_of_gray_color_constancy(img_rgb: np.ndarray, power: float = 6.0) -> np.ndarray:
-    """Apply Shades of Gray (Minkowski norm p=6) color constancy across dermatoscopes."""
-    img_f = img_rgb.astype(np.float32)
-    img_pow = np.power(np.maximum(img_f, 1e-6), power)
-    channel_norms = np.power(img_pow.mean(axis=(0, 1)), 1.0 / power)
-    norm_l2 = float(np.sqrt(np.sum(channel_norms**2)))
-    if norm_l2 < 1e-6:
-        return img_rgb
-    scale = (norm_l2 / np.sqrt(3.0)) / np.maximum(channel_norms, 1e-6)
-    # Clamp gain to avoid extreme color amplification on very dark or monochrome frames
-    scale = np.clip(scale, 0.75, 1.35)
-    corrected = np.clip(img_f * scale[None, None, :], 0.0, 255.0)
-    return corrected.astype(np.uint8)
-
-
-def preprocess_dermoscopy_image(
-    img_rgb: np.ndarray,
-    *,
-    image_size: int = DEFAULT_IMAGE_SIZE,
-    enable_medical_preproc: bool = True,
-) -> np.ndarray:
-    """Full dermoscopy preprocessing pipeline (togglable for Ablation 2)."""
-    out = img_rgb
-    if enable_medical_preproc:
-        out = crop_dermoscope_vignette(out)
-        out = remove_hair_dullrazor(out)
-        out = shades_of_gray_color_constancy(out, power=6.0)
-    if out.shape[0] != image_size or out.shape[1] != image_size:
-        out = cv2.resize(out, (image_size, image_size), interpolation=cv2.INTER_AREA)
-    return out
-
-
-def compute_train_channel_stats(
-    image_paths: list[str],
-    *,
-    image_size: int = DEFAULT_IMAGE_SIZE,
-    enable_medical_preproc: bool = True,
-    max_samples: int = 2000,
-    seed: int = SEED,
-) -> tuple[list[float], list[float]]:
-    """Estimate RGB mean/std strictly on training images (zero val/test leakage)."""
-    rng = np.random.default_rng(seed)
-    paths = (
-        list(rng.choice(image_paths, size=min(max_samples, len(image_paths)), replace=False))
-        if len(image_paths) > max_samples
-        else list(image_paths)
-    )
-    sum_c = np.zeros(3, dtype=np.float64)
-    sum_sq_c = np.zeros(3, dtype=np.float64)
-    n_pixels = 0
-
-    for p in paths:
-        img = np.asarray(Image.open(p).convert("RGB"), dtype=np.uint8)
-        proc = preprocess_dermoscopy_image(
-            img, image_size=image_size, enable_medical_preproc=enable_medical_preproc
-        )
-        arr = proc.astype(np.float64) / 255.0
-        sum_c += arr.sum(axis=(0, 1))
-        sum_sq_c += (arr**2).sum(axis=(0, 1))
-        n_pixels += arr.shape[0] * arr.shape[1]
-
-    if n_pixels == 0:
-        return list(IMAGENET_MEAN), list(IMAGENET_STD)
-    mean = sum_c / float(n_pixels)
-    var = np.maximum(sum_sq_c / float(n_pixels) - mean**2, 1e-8)
-    return [float(x) for x in mean], [float(x) for x in np.sqrt(var)]
-
-
-# ---------------------------------------------------------------------------
-# Clinically Valid Augmentations & PyTorch Dataset
-# ---------------------------------------------------------------------------
-
-
-class RandomRightAngleRotation:
-    """Exact 90-degree rotations (valid in dermoscopy due to rotational symmetry)."""
-
-    def __call__(self, img: Image.Image) -> Image.Image:
-        k = int(torch.randint(0, 4, (1,)).item())
-        if k == 0:
-            return img
-        return img.rotate(90 * k)
-
-
-def build_medical_transforms(
-    image_size: int = DEFAULT_IMAGE_SIZE,
-    *,
-    is_train: bool = True,
-    mean: tuple[float, float, float] | list[float] = IMAGENET_MEAN,
-    std: tuple[float, float, float] | list[float] = IMAGENET_STD,
-) -> transforms.Compose:
-    """Clinically valid dermoscopy transforms (D4 symmetry + mild photometric, NO hue distortion)."""
-    if is_train:
-        return transforms.Compose(
-            [
-                transforms.Resize((image_size, image_size)),
-                transforms.RandomHorizontalFlip(p=0.5),
-                transforms.RandomVerticalFlip(p=0.5),
-                RandomRightAngleRotation(),
-                transforms.RandomAffine(degrees=20, translate=(0.05, 0.05), scale=(0.90, 1.10)),
-                # Hue strictly 0.0: melanin/vascular color is a primary ABCDE diagnostic cue
-                transforms.ColorJitter(brightness=0.12, contrast=0.12, saturation=0.08, hue=0.0),
-                transforms.ToTensor(),
-                transforms.Normalize(mean=list(mean), std=list(std)),
-            ]
-        )
-    return transforms.Compose(
-        [
-            transforms.Resize((image_size, image_size)),
-            transforms.ToTensor(),
-            transforms.Normalize(mean=list(mean), std=list(std)),
-        ]
-    )
-
-
-class HAM10000Dataset(TorchDataset):
-    """PyTorch Dataset for HAM10000 with optional precomputed cache, masks, and subgroup metadata."""
-
-    def __init__(
-        self,
-        df: pd.DataFrame,
-        *,
-        image_size: int = DEFAULT_IMAGE_SIZE,
-        enable_medical_preproc: bool = True,
-        transform: transforms.Compose | None = None,
-        cache_dir: Path | None = None,
-        return_metadata: bool = False,
-        load_mask: bool = False,
-    ) -> None:
-        self.df = df.reset_index(drop=True)
-        self.image_size = int(image_size)
-        self.enable_medical_preproc = bool(enable_medical_preproc)
-        self.transform = transform
-        self.cache_dir = cache_dir
-        self.return_metadata = bool(return_metadata)
-        self.load_mask = bool(load_mask)
-
-    def __len__(self) -> int:
-        return len(self.df)
-
-    def _load_rgb(self, row: pd.Series) -> np.ndarray:
-        image_id = str(row["image_id"])
-        if self.cache_dir is not None:
-            cached = self.cache_dir / f"{image_id}.png"
-            if cached.exists():
-                return np.asarray(Image.open(cached).convert("RGB"), dtype=np.uint8)
-        raw = np.asarray(Image.open(row["image_path"]).convert("RGB"), dtype=np.uint8)
-        return preprocess_dermoscopy_image(
-            raw,
-            image_size=self.image_size,
-            enable_medical_preproc=self.enable_medical_preproc,
-        )
-
-    def __getitem__(self, idx: int) -> Any:
-        row = self.df.iloc[idx]
-        rgb = self._load_rgb(row)
-        pil_img = Image.fromarray(rgb)
-        x = (
-            self.transform(pil_img)
-            if self.transform is not None
-            else transforms.ToTensor()(pil_img)
-        )
-        y = int(row["label"])
-
-        if not self.return_metadata and not self.load_mask:
-            return x, y
-
-        extra: dict[str, Any] = {
-            "image_id": str(row["image_id"]),
-            "lesion_id": str(row["lesion_id"]),
-            "dx": str(row["dx"]),
-            "is_malignant": int(row["is_malignant"]),
-            "age_group": str(row["age_group"]),
-            "sex": str(row["sex"]),
-            "localization_group": str(row["localization_group"]),
-            "dx_type": str(row["dx_type"]),
-        }
-        if self.load_mask:
-            mask_path = Path(str(row.get("mask_path", "")))
-            if mask_path.exists():
-                m = np.asarray(Image.open(mask_path).convert("L"), dtype=np.uint8)
-                m = cv2.resize(
-                    m, (self.image_size, self.image_size), interpolation=cv2.INTER_NEAREST
-                )
-                extra["mask"] = torch.from_numpy((m > 127).astype(np.float32))
-            else:
-                extra["mask"] = torch.zeros((self.image_size, self.image_size), dtype=torch.float32)
-        return x, y, extra
-
-
-# ---------------------------------------------------------------------------
-# Class Imbalance Handling (Class-Balanced Loss, Focal Loss, Sampler)
-# ---------------------------------------------------------------------------
-
-
-def compute_class_balanced_weights(
-    class_counts: np.ndarray | list[int],
-    *,
-    beta: float = 0.999,
-) -> torch.Tensor:
-    """Compute effective-number class weights (Cui et al., CVPR 2019), normalized to mean 1."""
-    counts = np.asarray(class_counts, dtype=np.float64)
-    safe_counts = np.maximum(counts, 1.0)
-    effective_num = 1.0 - np.power(beta, safe_counts)
-    weights = (1.0 - beta) / np.maximum(effective_num, 1e-12)
-    weights = weights / weights.mean()
-    return torch.tensor(weights, dtype=torch.float32)
-
-
-class ClassBalancedFocalLoss(nn.Module):
-    """Multi-class Focal Loss with optional Class-Balanced per-class weights and label smoothing."""
-
-    def __init__(
-        self,
-        class_weights: torch.Tensor | None = None,
-        gamma: float = 2.0,
-        label_smoothing: float = 0.0,
-    ) -> None:
-        super().__init__()
-        self.gamma = float(gamma)
-        self.label_smoothing = float(label_smoothing)
-        if class_weights is not None:
-            self.register_buffer("class_weights", class_weights.float())
-        else:
-            self.class_weights = None
-
-    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
-        ce = nn.functional.cross_entropy(
-            logits,
-            targets,
-            weight=self.class_weights,
-            reduction="none",
-            label_smoothing=self.label_smoothing,
-        )
-        with torch.no_grad():
-            probs = torch.softmax(logits, dim=-1)
-            pt = probs.gather(1, targets.unsqueeze(1)).squeeze(1).clamp(1e-6, 1.0)
-        focal_factor = (1.0 - pt).pow(self.gamma)
-        return (focal_factor * ce).mean()
-
-
-def build_weighted_sampler(labels: np.ndarray | list[int]) -> WeightedRandomSampler:
-    """Create inverse-sqrt frequency WeightedRandomSampler strictly for training split."""
-    y = np.asarray(labels, dtype=np.int64)
-    counts = np.bincount(y, minlength=NUM_CLASSES).astype(np.float64)
-    inv_sqrt = 1.0 / np.sqrt(np.maximum(counts, 1.0))
-    sample_weights = torch.tensor(inv_sqrt[y], dtype=torch.double)
-    return WeightedRandomSampler(weights=sample_weights, num_samples=len(y), replacement=True)
-
-
-# ---------------------------------------------------------------------------
-# Clinical DICOM Interoperability & HIPAA PHI De-identification Audit (pydicom)
-# ---------------------------------------------------------------------------
-
-
-def read_dicom_medical_image(dicom_path: Path | str) -> tuple[np.ndarray, dict[str, Any]]:
-    """Safely read DICOM pixels and a strict non-PHI technical allowlist (pydicom 3.0.2)."""
-    path = Path(dicom_path)
-    ds_meta = pydicom.dcmread(
-        path,
-        stop_before_pixels=True,
-        specific_tags=list(DICOM_TECHNICAL_ALLOWLIST),
-    )
-    technical: dict[str, Any] = {
-        tag: str(ds_meta.get(tag)) if tag in ds_meta else None for tag in DICOM_TECHNICAL_ALLOWLIST
-    }
-
-    ds_full = pydicom.dcmread(path)
-    arr = ds_full.pixel_array
-
-    if arr.ndim == 2:
-        mod_vals = apply_modality_lut(arr, ds_full)
-        disp_vals = apply_voi_lut(mod_vals, ds_full, index=0).astype(np.float32)
-        if str(ds_full.get("PhotometricInterpretation", "")) == "MONOCHROME1":
-            disp_vals = disp_vals.max() - disp_vals
-        lo, hi = float(disp_vals.min()), float(disp_vals.max())
-        norm = (disp_vals - lo) / max(hi - lo, 1e-6)
-        uint8_gray = np.clip(norm * 255.0, 0.0, 255.0).astype(np.uint8)
-        rgb = np.stack([uint8_gray, uint8_gray, uint8_gray], axis=-1)
-    elif arr.ndim == 3 and arr.shape[-1] == 3:
-        rgb = np.clip(arr, 0, 255).astype(np.uint8)
-    else:
-        raise ValueError(f"Unsupported DICOM pixel shape: {arr.shape}")
-
-    return rgb, technical
-
-
-def audit_dicom_phi_cleanliness(dicom_path: Path | str) -> dict[str, Any]:
-    """Audit a DICOM file recursively for non-empty HIPAA Safe Harbor tags and private elements.
-
-    Never emits raw PHI element values into logs or output; returns only tag names and counts.
-    """
-    path = Path(dicom_path)
-    ds = pydicom.dcmread(path, stop_before_pixels=True)
-
-    flagged_phi_tags: list[str] = []
-    private_tag_count = 0
-
-    def _walk(dataset: Dataset, prefix: str = "") -> None:
-        nonlocal private_tag_count
-        for elem in dataset:
-            if elem.tag.is_private:
-                private_tag_count += 1
-                continue
-            if elem.VR == "SQ":
-                for idx, item in enumerate(elem.value):
-                    _walk(item, prefix=f"{prefix}{elem.keyword}[{idx}].")
-                continue
-            if elem.keyword in HIPAA_PHI_DICOM_KEYWORDS:
-                val = elem.value
-                is_non_empty = val is not None and str(val).strip() != ""
-                if is_non_empty:
-                    flagged_phi_tags.append(f"{prefix}{elem.keyword}")
-
-    _walk(ds)
-    return {
-        "file": path.name,
-        "phi_tags_present": sorted(set(flagged_phi_tags)),
-        "phi_tag_count": len(flagged_phi_tags),
-        "private_tag_count": private_tag_count,
-        "passes_basic_phi_check": (len(flagged_phi_tags) == 0 and private_tag_count == 0),
-        "disclaimer": (
-            "Technical metadata pre-check only; does not inspect burned-in pixel PHI "
-            "or substitute for legal HIPAA Safe Harbor / DICOM PS3.15 expert review."
+            print(
+                f"[download] Saved {RAW_MTSAMPLES_CSV} ({len(data):,} bytes, sha256={digest[:16]}...)"
+            )
+            return RAW_MTSAMPLES_CSV
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            print(f"[download] Mirror failed ({url}): {exc}")
+
+    raise RuntimeError(f"Failed to download MTSamples from all mirrors: {last_error}")
+
+
+def normalize_for_dedup(text: str) -> str:
+    """Normalize whitespace and case solely for exact/near-duplicate cluster hashing."""
+    return re.sub(r"\s+", " ", str(text).strip().lower())
+
+
+def clean_clinical_text(text: str) -> str:
+    """Preserve clinical digits, dosages, units, punctuation, and capitalization."""
+    s = str(text).replace("\r\n", "\n").replace("\r", "\n")
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
+def strip_specialty_headers(text: str) -> str:
+    """Remove boilerplate specialty-leaking section titles for sensitivity checks."""
+    return re.sub(r"\s+", " ", HEADER_STRIP_PATTERN.sub(" ", text)).strip()
+
+
+def extract_medication_section(text: str) -> str:
+    """Extract prescription/medication sections if present in the clinical note."""
+    matches = MED_SECTION_PATTERN.findall(text)
+    if not matches:
+        return ""
+    return " | ".join(m.strip() for m in matches if len(m.strip()) >= 15)
+
+
+def run_phi_audit(df: pd.DataFrame) -> dict[str, Any]:
+    """Scan clinical notes for residual HIPAA Safe Harbor PHI patterns."""
+    counts: dict[str, int] = {}
+    affected_docs: dict[str, int] = {}
+    for name, pat in PHI_PATTERNS.items():
+        per_doc = df["transcription"].apply(lambda s: len(pat.findall(s)))
+        counts[name] = int(per_doc.sum())
+        affected_docs[name] = int((per_doc > 0).sum())
+
+    audit = {
+        "dataset": "MTSamples (public de-identified clinical transcriptions)",
+        "n_documents_audited": int(len(df)),
+        "phi_pattern_matches": counts,
+        "documents_with_pattern": affected_docs,
+        "scrubbed_for_training": True,
+        "hipaa_note": (
+            "MTSamples is publicly released as de-identified clinical transcriptions. "
+            "Any residual date/phone/MRN-like numeric strings matched above are masked "
+            "with [DATE]/[PHONE]/[MRN] tokens when building training features if needed, "
+            "while preserving clinical dosages and units."
         ),
     }
+    return audit
 
 
-def create_synthetic_dermoscopy_dicom(
-    output_path: Path | str,
-    rgb_array: np.ndarray,
-    *,
-    include_synthetic_phi: bool = False,
-) -> Path:
-    """Create a standards-compliant synthetic Visible Light Dermoscopy DICOM fixture for tests."""
-    out = Path(output_path)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    if rgb_array.ndim != 3 or rgb_array.shape[2] != 3 or rgb_array.dtype != np.uint8:
-        raise ValueError("rgb_array must have shape (H, W, 3) and dtype uint8")
-
-    meta = FileMetaDataset()
-    meta.MediaStorageSOPClassUID = VLPhotographicImageStorage
-    meta.MediaStorageSOPInstanceUID = generate_uid()
-    meta.TransferSyntaxUID = ExplicitVRLittleEndian
-
-    ds = FileDataset(str(out), {}, file_meta=meta, preamble=b"\0" * 128)
-    ds.SOPClassUID = meta.MediaStorageSOPClassUID
-    ds.SOPInstanceUID = meta.MediaStorageSOPInstanceUID
-    ds.Modality = "XC"  # External-camera photography / dermoscopy
-    ds.SamplesPerPixel = 3
-    ds.PhotometricInterpretation = "RGB"
-    ds.PlanarConfiguration = 0
-    ds.Rows, ds.Columns = int(rgb_array.shape[0]), int(rgb_array.shape[1])
-    ds.BitsAllocated = 8
-    ds.BitsStored = 8
-    ds.HighBit = 7
-    ds.PixelRepresentation = 0
-    ds.PixelData = rgb_array.tobytes()
-
-    if include_synthetic_phi:
-        ds.PatientName = "SYNTHETIC^TESTPATIENT"
-        ds.PatientID = "SYNTH-0001"
-        ds.InstitutionName = "Synthetic Test Clinic"
-
-    pydicom.dcmwrite(str(out), ds, enforce_file_format=True, overwrite=True)
-    return out
-
-
-# ---------------------------------------------------------------------------
-# Preparation, Caching & EDA Figures
-# ---------------------------------------------------------------------------
-
-
-def prepare_splits_and_cache(
-    *,
-    image_size: int = DEFAULT_IMAGE_SIZE,
-    precompute_cache: bool = True,
-    seed: int = SEED,
-) -> dict[str, Any]:
-    """Build leakage-free splits.json, train normalization stats, EDA plots, and optional cache."""
-    seed_everything(seed, deterministic=True)
-    df = load_ham10000_metadata()
-    if "image_exists" in df.columns:
-        missing_imgs = int((~df["image_exists"]).sum())
-        if missing_imgs > 0:
-            raise FileNotFoundError(
-                f"{missing_imgs} HAM10000 images are missing in {RAW_IMAGES_DIR}. "
-                "Re-run with `--download`."
-            )
-
-    if SPLITS_FILE.exists():
-        saved = json.loads(SPLITS_FILE.read_text(encoding="utf-8"))
-        lesion_splits = saved["lesion_ids"]
-        report = verify_lesion_splits(df, lesion_splits)
-    else:
-        lesion_splits = make_lesion_grouped_splits(df, seed=seed)
-        report = verify_lesion_splits(df, lesion_splits)
-
-    train_df = df[df["lesion_id"].isin(set(lesion_splits["train"]))].reset_index(drop=True)
-    mean_pre, std_pre = compute_train_channel_stats(
-        train_df["image_path"].tolist(),
-        image_size=image_size,
-        enable_medical_preproc=True,
-        seed=seed,
-    )
-    mean_raw, std_raw = compute_train_channel_stats(
-        train_df["image_path"].tolist(),
-        image_size=image_size,
-        enable_medical_preproc=False,
-        seed=seed,
-    )
-
-    class_dist = {
-        split_name: {
-            cls: int((df[df["lesion_id"].isin(set(lesion_splits[split_name]))]["dx"] == cls).sum())
-            for cls in CLASS_NAMES
+def validate_schema(df: pd.DataFrame) -> pd.DataFrame:
+    """Validate cleaned MTSamples dataframe with Pandera."""
+    schema = pa.DataFrameSchema(
+        {
+            "doc_id": pa.Column(int, unique=True, nullable=False),
+            "text_cluster_id": pa.Column(str, unique=True, nullable=False),
+            "medical_specialty": pa.Column(str, nullable=False),
+            "transcription": pa.Column(str, pa.Check.str_length(min_value=50), nullable=False),
+            "transcription_no_headers": pa.Column(str, nullable=False),
+            "y_binary": pa.Column(int, pa.Check.isin([0, 1]), nullable=False),
+            "y_top5": pa.Column(int, pa.Check.isin([-1, 0, 1, 2, 3, 4]), nullable=False),
+            "char_len": pa.Column(int, pa.Check.ge(50), nullable=False),
+            "dose_count": pa.Column(int, pa.Check.ge(0), nullable=False),
         }
-        for split_name in ("train", "val", "test")
-    }
+    )
+    return schema.validate(df)
 
-    payload = {
-        "dataset": "HAM10000",
-        "doi": HAM10000_DOI,
-        "seed": seed,
-        "image_size": image_size,
-        "split_strategy": "GroupShuffleSplit(lesion_id, 70/15/15)",
-        "lesion_ids": lesion_splits,
-        "verification": report,
-        "class_distribution": class_dist,
-        "train_stats": {
-            "medical_preproc": {"mean": mean_pre, "std": std_pre},
-            "raw": {"mean": mean_raw, "std": std_raw},
+
+def build_stratified_grouped_splits(df: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, Any]]:
+    """Create leakage-free 70/15/15 split grouped by text_cluster_id + 5-fold CV inside train."""
+    # Stratify jointly on (y_top5, y_binary) so every Top-5 class and binary class is balanced
+    strat_key = df["y_top5"].astype(str) + "_" + df["y_binary"].astype(str)
+    groups = df["text_cluster_id"].values
+
+    # Outer split 1: 70% train vs 30% temp (using 10-fold StratifiedGroupKFold -> 7 train, 3 temp)
+    sgkf_outer = StratifiedGroupKFold(n_splits=10, shuffle=True, random_state=SEED)
+    fold_ids = np.zeros(len(df), dtype=int)
+    for fold_idx, (_, test_idx) in enumerate(sgkf_outer.split(df, strat_key, groups)):
+        fold_ids[test_idx] = fold_idx
+
+    # Deterministic partition: folds 0..6 -> train (~70%), fold 7 + half of 8 -> val (~15%), rest -> test (~15%)
+    # Cleaner exact 2-stage split on 30% temp:
+    is_train = fold_ids < 7
+    temp_df = df.loc[~is_train].copy()
+    temp_strat = strat_key.loc[~is_train]
+    temp_groups = temp_df["text_cluster_id"].values
+
+    sgkf_val_test = StratifiedGroupKFold(n_splits=2, shuffle=True, random_state=SEED)
+    val_mask_temp = np.zeros(len(temp_df), dtype=bool)
+    for _, val_idx in sgkf_val_test.split(temp_df, temp_strat, temp_groups):
+        val_mask_temp[val_idx] = True
+        break
+
+    split_col = np.full(len(df), "train", dtype=object)
+    temp_indices = np.flatnonzero(~is_train)
+    split_col[temp_indices[val_mask_temp]] = "val"
+    split_col[temp_indices[~val_mask_temp]] = "test"
+    df = df.copy()
+    df["split"] = split_col
+
+    # Internal 5-fold CV strictly inside train (for Optuna & Autoresearch without touching val)
+    df["cv_fold"] = -1
+    train_mask = df["split"] == "train"
+    train_sub = df.loc[train_mask]
+    sgkf_cv = StratifiedGroupKFold(n_splits=CV_FOLDS, shuffle=True, random_state=SEED)
+    cv_assignments = np.zeros(len(train_sub), dtype=int)
+    for f_idx, (_, va_idx) in enumerate(
+        sgkf_cv.split(
+            train_sub,
+            train_sub["y_top5"].astype(str) + "_" + train_sub["y_binary"].astype(str),
+            train_sub["text_cluster_id"].values,
+        )
+    ):
+        cv_assignments[va_idx] = f_idx
+    df.loc[train_mask, "cv_fold"] = cv_assignments
+
+    # Assert zero leakage across splits
+    sets = {s: set(df.loc[df["split"] == s, "text_cluster_id"]) for s in ("train", "val", "test")}
+    assert len(sets["train"] & sets["val"]) == 0, "Leakage train & val!"
+    assert len(sets["train"] & sets["test"]) == 0, "Leakage train & test!"
+    assert len(sets["val"] & sets["test"]) == 0, "Leakage val & test!"
+
+    meta = {
+        "seed": SEED,
+        "grouping_key": "text_cluster_id (sha256 of normalized transcription)",
+        "total_docs": int(len(df)),
+        "split_counts": {s: int((df["split"] == s).sum()) for s in ("train", "val", "test")},
+        "top5_counts_by_split": {
+            s: {
+                TOP5_SPECIALTIES[i]: int(((df["split"] == s) & (df["y_top5"] == i)).sum())
+                for i in range(len(TOP5_SPECIALTIES))
+            }
+            for s in ("train", "val", "test")
+        },
+        "binary_pos_rate_by_split": {
+            s: float(df.loc[df["split"] == s, "y_binary"].mean()) for s in ("train", "val", "test")
         },
     }
-    SPLITS_FILE.parent.mkdir(parents=True, exist_ok=True)
-    SPLITS_FILE.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-
-    if precompute_cache:
-        _precompute_image_cache(df, image_size=image_size, enable_medical_preproc=True)
-        _precompute_image_cache(df, image_size=image_size, enable_medical_preproc=False)
-
-    plot_preprocessing_examples(df, image_size=image_size)
-    plot_dataset_eda_summary(df)
-    return payload
+    return df, meta
 
 
-def get_cache_dir(image_size: int, enable_medical_preproc: bool) -> Path:
-    mode = "preproc" if enable_medical_preproc else "raw"
-    return PROCESSED_DIR / f"{mode}_{image_size}"
+def build_medical_vocab(
+    train_texts: list[str], min_freq: int = 20
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Extend W1 vocab (76 chars, indices 0..75 fixed) using ONLY W6.1 train split."""
+    w1_vocab = json.loads(W1_VOCAB_FILE.read_text(encoding="utf-8"))
+    w1_itos: list[str] = list(w1_vocab["itos"])
+    w1_set = set(w1_itos)
 
+    char_counts: Counter[str] = Counter()
+    for text in train_texts:
+        char_counts.update(text)
 
-def _precompute_image_cache(
-    df: pd.DataFrame, *, image_size: int, enable_medical_preproc: bool
-) -> Path:
-    out_dir = get_cache_dir(image_size, enable_medical_preproc)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    existing = len(list(out_dir.glob("*.png")))
-    if existing >= len(df):
-        return out_dir
+    # Always include digits 0-9 and core clinical symbols if present in train
+    mandatory_clinical = list("0123456789/%+=<>#*_\n")
+    new_chars: list[str] = []
+    for ch in mandatory_clinical:
+        if ch not in w1_set and ch not in new_chars and char_counts.get(ch, 0) > 0:
+            new_chars.append(ch)
 
-    mode_name = "medical_preproc" if enable_medical_preproc else "raw"
-    print(f"[Cache] Precomputing {len(df):,} images ({mode_name}, {image_size}x{image_size})...")
-    for _, row in df.iterrows():
-        out_path = out_dir / f"{row['image_id']}.png"
-        if out_path.exists():
-            continue
-        raw = np.asarray(Image.open(row["image_path"]).convert("RGB"), dtype=np.uint8)
-        proc = preprocess_dermoscopy_image(
-            raw, image_size=image_size, enable_medical_preproc=enable_medical_preproc
-        )
-        Image.fromarray(proc).save(out_path, compress_level=1)
-    return out_dir
+    for ch, cnt in sorted(char_counts.items()):
+        if cnt >= min_freq and ch not in w1_set and ch not in new_chars:
+            new_chars.append(ch)
 
+    med_itos = w1_itos + new_chars
+    med_stoi = {ch: idx for idx, ch in enumerate(med_itos)}
 
-def load_split_dataframes(
-    splits_path: Path = SPLITS_FILE,
-) -> tuple[dict[str, pd.DataFrame], dict[str, Any]]:
-    """Load `train`, `val`, `test` DataFrames using persisted `splits.json`."""
-    if not splits_path.exists():
-        raise FileNotFoundError(
-            f"Missing {splits_path}. Run `python -m Workshop_6.src.medical_preprocessing --prepare`."
-        )
-    saved = json.loads(splits_path.read_text(encoding="utf-8"))
-    df = load_ham10000_metadata()
-    verify_lesion_splits(df, saved["lesion_ids"])
+    total_chars = sum(char_counts.values())
+    w1_unk_chars = sum(cnt for ch, cnt in char_counts.items() if ch not in w1_set)
+    med_unk_chars = sum(cnt for ch, cnt in char_counts.items() if ch not in med_stoi)
 
-    dfs = {
-        name: df[df["lesion_id"].isin(set(saved["lesion_ids"][name]))].reset_index(drop=True)
-        for name in ("train", "val", "test")
+    digit_counts = {d: int(char_counts.get(d, 0)) for d in "0123456789"}
+    w1_missing_digits = [d for d in "0123456789" if d not in w1_set]
+
+    vocab_payload = {
+        "seed": SEED,
+        "fitted_on": "Workshop_6.1 train split only",
+        "base_w1_vocab_size": len(w1_itos),
+        "unk_token": "<UNK>",
+        "unk_index": 0,
+        "size": len(med_itos),
+        "n_new_medical_chars": len(new_chars),
+        "new_medical_chars": new_chars,
+        "itos": med_itos,
+        "stoi": med_stoi,
+        "train_char_counts": {ch: int(char_counts.get(ch, 0)) for ch in med_itos[1:]},
     }
-    return dfs, saved
+    diag = {
+        "train_total_chars": int(total_chars),
+        "w1_vocab_size": len(w1_itos),
+        "medical_vocab_size": len(med_itos),
+        "w1_unk_rate_train": float(w1_unk_chars / max(1, total_chars)),
+        "medical_unk_rate_train": float(med_unk_chars / max(1, total_chars)),
+        "w1_missing_digits": w1_missing_digits,
+        "train_digit_counts": digit_counts,
+        "new_medical_chars": new_chars,
+    }
+    return vocab_payload, diag
 
 
-def plot_preprocessing_examples(df: pd.DataFrame, *, image_size: int = DEFAULT_IMAGE_SIZE) -> Path:
-    """Save visual before/after comparison of dermoscopy preprocessing steps."""
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    sample_classes = ["mel", "bcc", "akiec", "nv"]
-    chosen = []
-    for cls in sample_classes:
-        sub = df[df["dx"] == cls]
-        if len(sub) > 0:
-            chosen.append(sub.iloc[0])
-
-    fig, axes = plt.subplots(len(chosen), 4, figsize=(13, 3.0 * len(chosen)))
-    if len(chosen) == 1:
-        axes = np.expand_dims(axes, axis=0)
-    titles = [
-        "Original Dermoscopy",
-        "1. Vignette Crop",
-        "2. DullRazor Hair Removal",
-        "3. Shades of Gray (p=6)",
-    ]
-    for r, row in enumerate(chosen):
-        raw = np.asarray(Image.open(row["image_path"]).convert("RGB"), dtype=np.uint8)
-        s1 = crop_dermoscope_vignette(raw)
-        s2 = remove_hair_dullrazor(s1)
-        s3 = shades_of_gray_color_constancy(s2, power=6.0)
-        imgs = [
-            cv2.resize(raw, (image_size, image_size), interpolation=cv2.INTER_AREA),
-            cv2.resize(s1, (image_size, image_size), interpolation=cv2.INTER_AREA),
-            cv2.resize(s2, (image_size, image_size), interpolation=cv2.INTER_AREA),
-            cv2.resize(s3, (image_size, image_size), interpolation=cv2.INTER_AREA),
+def make_medical_tfidf_union() -> FeatureUnion:
+    """Leakage-free medical TF-IDF feature extractor preserving digits, dosages, and units."""
+    return FeatureUnion(
+        [
+            (
+                "word_tfidf",
+                TfidfVectorizer(
+                    analyzer="word",
+                    token_pattern=r"(?u)\b[A-Za-z0-9]+(?:[/-][A-Za-z0-9]+)?\b",
+                    ngram_range=(1, 2),
+                    min_df=2,
+                    max_features=35_000,
+                    sublinear_tf=True,
+                ),
+            ),
+            (
+                "char_tfidf",
+                TfidfVectorizer(
+                    analyzer="char_wb",
+                    ngram_range=(3, 5),
+                    min_df=5,
+                    max_features=35_000,
+                    sublinear_tf=True,
+                ),
+            ),
         ]
-        for c, im in enumerate(imgs):
-            axes[r, c].imshow(im)
-            axes[r, c].axis("off")
-            if r == 0:
-                axes[r, c].set_title(titles[c], fontsize=10, fontweight="bold")
-        axes[r, 0].set_ylabel(f"{row['dx'].upper()}\n({row['image_id']})", fontsize=9)
-
-    fig.tight_layout()
-    out_path = FIGURES_DIR / "preprocessing_examples.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    return out_path
+    )
 
 
-def plot_dataset_eda_summary(df: pd.DataFrame) -> Path:
-    """Save publication-quality EDA summary (class imbalance, age, sex, dx_type)."""
-    FIGURES_DIR.mkdir(parents=True, exist_ok=True)
-    fig, axes = plt.subplots(1, 3, figsize=(15, 4.3))
+def train_w1_medical_baselines(df: pd.DataFrame) -> pd.DataFrame:
+    """Train leakage-free W1-style sklearn pipelines on Task A1 (Top-5) and Task A2 (Binary)."""
+    rows: list[dict[str, Any]] = []
 
-    # 1. Class distribution (imbalance 58.3:1)
-    counts = df["dx"].value_counts().reindex(CLASS_NAMES, fill_value=0)
-    colors = ["#D55E00" if c in MALIGNANT_CLASSES else "#0072B2" for c in CLASS_NAMES]
-    axes[0].bar(CLASS_NAMES, counts.values, color=colors)
-    axes[0].set_title("Class Distribution (Malignant in Orange)", fontsize=10, fontweight="bold")
-    axes[0].set_ylabel("Images (log scale)")
-    axes[0].set_yscale("log")
-    for idx, val in enumerate(counts.values):
-        axes[0].text(idx, val * 1.15, str(val), ha="center", va="bottom", fontsize=8)
-    axes[0].grid(axis="y", alpha=0.3)
+    configs = [
+        (
+            "logreg_balanced",
+            lambda: LogisticRegression(
+                C=2.0,
+                max_iter=1000,
+                class_weight="balanced",
+                random_state=SEED,
+            ),
+        ),
+        (
+            "linear_svc_calibrated",
+            lambda: CalibratedClassifierCV(
+                LinearSVC(C=0.5, class_weight="balanced", random_state=SEED),
+                cv=3,
+                method="sigmoid",
+            ),
+        ),
+        (
+            "complement_nb",
+            lambda: ComplementNB(alpha=0.5),
+        ),
+    ]
 
-    # 2. Age & malignancy prevalence
-    age_order = ["<40", "40-59", "60-74", ">=75", "unknown"]
-    age_prev = df.groupby("age_group")["is_malignant"].mean().reindex(age_order).fillna(0.0) * 100.0
-    axes[1].bar(age_order, age_prev.values, color="#009E73")
-    axes[1].set_title("Malignancy Prevalence by Age Group", fontsize=10, fontweight="bold")
-    axes[1].set_ylabel("Malignant (%)")
-    for idx, val in enumerate(age_prev.values):
-        axes[1].text(idx, val + 0.8, f"{val:.1f}%", ha="center", fontsize=8)
-    axes[1].grid(axis="y", alpha=0.3)
+    for task_name, text_col, target_col, is_multiclass in (
+        ("task_a1_top5", "transcription", "y_top5", True),
+        ("task_a1_top5_no_headers", "transcription_no_headers", "y_top5", True),
+        ("task_a2_binary", "transcription", "y_binary", False),
+        ("task_a2_binary_no_headers", "transcription_no_headers", "y_binary", False),
+    ):
+        sub = df[df[target_col] >= 0].copy() if is_multiclass else df.copy()
+        tr = sub[sub["split"] == "train"]
+        va = sub[sub["split"] == "val"]
 
-    # 3. Diagnostic verification method (annotation quality variability)
-    dx_counts = df["dx_type"].value_counts()
-    axes[2].bar(dx_counts.index.tolist(), dx_counts.values, color="#CC79A7")
-    axes[2].set_title("Ground-Truth Verification Method (dx_type)", fontsize=10, fontweight="bold")
-    axes[2].set_ylabel("Images")
-    axes[2].tick_params(axis="x", rotation=15)
-    for idx, val in enumerate(dx_counts.values):
-        axes[2].text(idx, val + 80, str(val), ha="center", fontsize=8)
-    axes[2].grid(axis="y", alpha=0.3)
+        for model_name, clf_fn in configs:
+            pipe = Pipeline([("features", make_medical_tfidf_union()), ("clf", clf_fn())])
+            pipe.fit(tr[text_col].tolist(), tr[target_col].to_numpy())
 
-    fig.tight_layout()
-    out_path = FIGURES_DIR / "dataset_eda_summary.png"
-    fig.savefig(out_path, dpi=300, bbox_inches="tight")
-    plt.close(fig)
-    return out_path
+            val_pred = pipe.predict(va[text_col].tolist())
+            val_prob = pipe.predict_proba(va[text_col].tolist())
+
+            val_acc = float(accuracy_score(va[target_col], val_pred))
+            val_f1 = float(f1_score(va[target_col], val_pred, average="macro"))
+            if is_multiclass:
+                val_auc = float(
+                    roc_auc_score(va[target_col], val_prob, multi_class="ovr", average="macro")
+                )
+            else:
+                val_auc = float(roc_auc_score(va[target_col], val_prob[:, 1]))
+
+            ckpt_path = CHECKPOINTS_DIR / f"w1_{task_name}_{model_name}.joblib"
+            if task_name in ("task_a1_top5", "task_a2_binary"):
+                joblib.dump(pipe, ckpt_path, compress=3)
+
+            rows.append(
+                {
+                    "task": task_name,
+                    "model": model_name,
+                    "train_docs": int(len(tr)),
+                    "val_docs": int(len(va)),
+                    "val_accuracy": val_acc,
+                    "val_f1_macro": val_f1,
+                    "val_auc_roc": val_auc,
+                    "checkpoint": str(ckpt_path.relative_to(REPO_ROOT))
+                    if ckpt_path.exists()
+                    else "",
+                }
+            )
+            print(
+                f"[W1 baseline] {task_name:26s} | {model_name:22s} | "
+                f"val_acc={val_acc:.4f} | val_f1={val_f1:.4f} | val_auc={val_auc:.4f}"
+            )
+
+    res_df = pd.DataFrame(rows)
+    res_df.to_csv(REPORTS_DIR / "w1_medical_baselines.csv", index=False)
+    return res_df
+
+
+def prepare_dataset(force_download: bool = False) -> pd.DataFrame:
+    """Run full Phase 1 preparation, validation, splitting, vocab fitting, and baselines."""
+    seed_everything(SEED)
+    ensure_dirs()
+    verify_data_invariants()  # Confirm W1 invariants remain untouched
+
+    raw_path = download_mtsamples(force=force_download)
+    raw_df = pd.read_csv(raw_path)
+    raw_n = len(raw_df)
+
+    # Clean specialty & transcription
+    raw_df["medical_specialty"] = raw_df["medical_specialty"].astype(str).str.strip()
+    raw_df["transcription"] = raw_df["transcription"].fillna("").map(clean_clinical_text)
+    df = raw_df[raw_df["transcription"].str.len() >= 50].copy()
+    dropped_empty = raw_n - len(df)
+
+    # Deduplicate by normalized transcription hash to prevent cross-specialty split leakage
+    df["text_cluster_id"] = df["transcription"].map(
+        lambda s: hashlib.sha256(normalize_for_dedup(s).encode("utf-8")).hexdigest()[:16]
+    )
+    before_dedup = len(df)
+    # Prioritize keeping Top-5 specialty label when a note is cross-posted
+    df["_is_top5_prio"] = df["medical_specialty"].isin(TOP5_SPECIALTIES).astype(int)
+    df = (
+        df.sort_values(by=["_is_top5_prio"], ascending=False, kind="mergesort")
+        .drop_duplicates(subset=["text_cluster_id"], keep="first")
+        .drop(columns=["_is_top5_prio"])
+        .reset_index(drop=True)
+    )
+    dropped_dups = before_dedup - len(df)
+
+    df["doc_id"] = np.arange(len(df), dtype=int)
+    top5_map = {spec: i for i, spec in enumerate(TOP5_SPECIALTIES)}
+    df["y_top5"] = df["medical_specialty"].map(lambda s: top5_map.get(s, -1)).astype(int)
+    df["y_binary"] = df["medical_specialty"].isin(SURGICAL_PROCEDURAL_SPECIALTIES).astype(int)
+    df["transcription_no_headers"] = df["transcription"].map(strip_specialty_headers)
+    df["medications_text"] = df["transcription"].map(extract_medication_section)
+    df["char_len"] = df["transcription"].str.len().astype(int)
+    df["dose_count"] = df["transcription"].map(lambda s: len(DOSAGE_PATTERN.findall(s))).astype(int)
+
+    # Pandera validation + PHI audit
+    df = validate_schema(df)
+    phi_audit = run_phi_audit(df)
+    (REPORTS_DIR / "phi_data_audit.json").write_text(
+        json.dumps(phi_audit, indent=2) + "\n", encoding="utf-8"
+    )
+
+    # Leakage-free stratified grouped split
+    df, split_meta = build_stratified_grouped_splits(df)
+    split_meta["raw_rows"] = int(raw_n)
+    split_meta["dropped_empty_or_short"] = int(dropped_empty)
+    split_meta["dropped_cross_posted_duplicates"] = int(dropped_dups)
+    split_meta["docs_with_med_section"] = int((df["medications_text"].str.len() > 0).sum())
+    split_meta["docs_with_numeric_doses"] = int((df["dose_count"] > 0).sum())
+    MEDICAL_SPLITS_FILE.write_text(json.dumps(split_meta, indent=2) + "\n", encoding="utf-8")
+
+    # Save processed splits (parquet)
+    keep_cols = [
+        "doc_id",
+        "text_cluster_id",
+        "medical_specialty",
+        "y_top5",
+        "y_binary",
+        "split",
+        "cv_fold",
+        "char_len",
+        "dose_count",
+        "transcription",
+        "transcription_no_headers",
+        "medications_text",
+    ]
+    for s in ("train", "val", "test"):
+        df[df["split"] == s][keep_cols].to_parquet(PROCESSED_DIR / f"{s}.parquet", index=False)
+
+    # Medical vocab fitted strictly on train split
+    train_texts = df.loc[df["split"] == "train", "transcription"].tolist()
+    med_vocab, vocab_diag = build_medical_vocab(train_texts)
+    MEDICAL_VOCAB_FILE.write_text(json.dumps(med_vocab, indent=2) + "\n", encoding="utf-8")
+
+    # Also measure W1 vocab <UNK> rate specifically on medication/prescription sections
+    med_sections = df.loc[df["medications_text"].str.len() > 0, "medications_text"].tolist()
+    w1_set = set(med_vocab["itos"][:76])
+    med_set = set(med_vocab["itos"])
+    med_sec_total = sum(len(s) for s in med_sections)
+    vocab_diag["med_section_docs"] = len(med_sections)
+    vocab_diag["w1_unk_rate_med_sections"] = float(
+        sum(1 for s in med_sections for c in s if c not in w1_set) / max(1, med_sec_total)
+    )
+    vocab_diag["medical_unk_rate_med_sections"] = float(
+        sum(1 for s in med_sections for c in s if c not in med_set) / max(1, med_sec_total)
+    )
+    (REPORTS_DIR / "vocab_domain_shift.json").write_text(
+        json.dumps(vocab_diag, indent=2) + "\n", encoding="utf-8"
+    )
+    print(
+        f"[vocab] W1 size={vocab_diag['w1_vocab_size']} -> Medical size={vocab_diag['medical_vocab_size']} | "
+        f"W1 <UNK> train={vocab_diag['w1_unk_rate_train']:.4%}, med_sections={vocab_diag['w1_unk_rate_med_sections']:.4%} | "
+        f"Medical <UNK> train={vocab_diag['medical_unk_rate_train']:.4%}"
+    )
+
+    # Train W1-style clinical baselines
+    train_w1_medical_baselines(df)
+    return df
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(
-        description="HAM10000 download, leakage-free splitting, and dermoscopy preprocessing."
+        description="Workshop 6.1 Phase 1: Medical preprocessing & W1 baselines"
     )
-    parser.add_argument("--download", action="store_true", help="Download HAM10000 from Dataverse")
-    parser.add_argument("--force", action="store_true", help="Force re-download even if cached")
-    parser.add_argument("--prepare", action="store_true", help="Create splits.json and EDA plots")
-    parser.add_argument(
-        "--no-cache", action="store_true", help="Skip precomputing resized/preprocessed PNG caches"
-    )
-    parser.add_argument("--image-size", type=int, default=DEFAULT_IMAGE_SIZE)
-    parser.add_argument("--seed", type=int, default=SEED)
+    parser.add_argument("--force-download", action="store_true")
     args = parser.parse_args()
-
-    if args.download:
-        download_ham10000(force=args.force)
-    if args.prepare:
-        info = prepare_splits_and_cache(
-            image_size=args.image_size,
-            precompute_cache=not args.no_cache,
-            seed=args.seed,
-        )
-        print("[OK] Leakage-free splits saved to", to_relative_path(SPLITS_FILE))
-        print(json.dumps(info["verification"], indent=2))
-    if not args.download and not args.prepare:
-        parser.print_help()
+    prepare_dataset(force_download=args.force_download)
 
 
 if __name__ == "__main__":

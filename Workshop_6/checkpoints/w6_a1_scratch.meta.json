@@ -1,0 +1,34 @@
+{
+  "run_name": "a1_scratch_medvocab_bal",
+  "hparams": {
+    "vocab_size": 89,
+    "num_classes": 5,
+    "d_model": 256,
+    "n_heads": 4,
+    "n_layers": 4,
+    "dropout": 0.2,
+    "max_len": 80,
+    "pooling": "attention"
+  },
+  "train_config": {
+    "init_from_w2": false,
+    "unfreeze_blocks": 4,
+    "use_class_balance": true,
+    "use_safe_aug": false,
+    "n_chunks": 3,
+    "lr_backbone": 0.0005,
+    "lr_head": 0.001,
+    "weight_decay": 0.01,
+    "label_smoothing": 0.05,
+    "epochs": 3,
+    "best_epoch": 3,
+    "seed": 42
+  },
+  "val_metrics": {
+    "val_accuracy": 0.7694915254237288,
+    "val_f1_macro": 0.5095110637650764,
+    "val_auc_roc": 0.8647584894776609,
+    "train_loss": 1.270665000785481
+  },
+  "train_seconds": 345.05
+}

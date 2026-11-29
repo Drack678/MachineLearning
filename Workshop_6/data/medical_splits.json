@@ -1,0 +1,43 @@
+{
+  "seed": 42,
+  "grouping_key": "text_cluster_id (sha256 of normalized transcription)",
+  "total_docs": 2346,
+  "split_counts": {
+    "train": 1644,
+    "val": 352,
+    "test": 350
+  },
+  "top5_counts_by_split": {
+    "train": {
+      "Surgery": 760,
+      "Consult - History and Phy.": 334,
+      "Cardiovascular / Pulmonary": 56,
+      "Orthopedic": 51,
+      "Radiology": 177
+    },
+    "val": {
+      "Surgery": 162,
+      "Consult - History and Phy.": 72,
+      "Cardiovascular / Pulmonary": 12,
+      "Orthopedic": 11,
+      "Radiology": 38
+    },
+    "test": {
+      "Surgery": 162,
+      "Consult - History and Phy.": 71,
+      "Cardiovascular / Pulmonary": 11,
+      "Orthopedic": 11,
+      "Radiology": 37
+    }
+  },
+  "binary_pos_rate_by_split": {
+    "train": 0.5164233576642335,
+    "val": 0.5170454545454546,
+    "test": 0.52
+  },
+  "raw_rows": 4999,
+  "dropped_empty_or_short": 56,
+  "dropped_cross_posted_duplicates": 2597,
+  "docs_with_med_section": 69,
+  "docs_with_numeric_doses": 1085
+}
