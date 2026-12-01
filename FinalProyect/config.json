@@ -1,0 +1,18 @@
+{
+  "seed": 8,
+  "data_seed": 608,
+  "split_sizes": {"train": 64, "validation": 12, "test": 20},
+  "epochs": 4,
+  "episodes_per_epoch": 64,
+  "max_rounds": 3,
+  "learning_rate": 0.002,
+  "ae_steps": 40,
+  "ae_batch": 16,
+  "ae_lr": 0.002,
+  "discriminator_lr": 0.002,
+  "adversarial_weight": 0.12,
+  "entropy_weight": 0.012,
+  "edit_cost": 0.015,
+  "judge_weight": 0.1,
+  "threads": 1
+}

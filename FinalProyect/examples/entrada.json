@@ -1,0 +1,9 @@
+{
+  "id": "ejemplo-sintético",
+  "facts": {
+    "motivo": "seguimiento",
+    "temperatura": "36,8 °C",
+    "pulso": "78 lpm",
+    "saturación": "98 %"
+  }
+}

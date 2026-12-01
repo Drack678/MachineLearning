@@ -1,0 +1,7 @@
+!artifacts/technical/best.pt
+!artifacts/no_adv/best.pt
+artifacts/*/best.tmp
+!artifacts/phase2_technical/models/*/*.pt
+!artifacts/phase2_technical/cli/best.pt
+!artifacts/phase2_full/models/*/*.pt
+artifacts/**/models/*/*.tmp

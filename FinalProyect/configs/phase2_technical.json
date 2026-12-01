@@ -1,0 +1,10 @@
+{
+  "seeds": [8],
+  "split_sizes": {"train": 12, "validation": 4, "test": 4},
+  "epochs": 2,
+  "episodes_per_epoch": 12,
+  "ae_steps": 5,
+  "heldout_seed": 8206,
+  "heldout_offset": 0,
+  "heldout_cases": 4
+}
