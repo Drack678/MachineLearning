@@ -1,0 +1,9 @@
+# The deliverable must ship trained policies and training logs (root .gitignore hides them).
+!/runs/
+!/checkpoints/**/*.pt
+
+# Large, fully regenerable artefacts (python -m src.prepare_data / src.pretrain)
+/data/banks/
+/data/processed/*.parquet
+/data_quick/
+.venv/

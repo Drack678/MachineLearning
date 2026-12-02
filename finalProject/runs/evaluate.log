@@ -1,0 +1,5 @@
+[20:50:34] trained experiments: {'full': [42, 43, 44], 'no_deep': [42, 43, 44], 'no_adversarial': [42, 43, 44], 'scale_editors_1': [42, 43, 44], 'scale_editors_2': [42, 43, 44], 'scale_writers_2': [42, 43, 44], 'scale_writers_4': [42, 43, 44]}
+[20:50:56] training figures done
+[20:51:24] ablations done
+[20:52:39] role-wise baseline comparison done
+[20:53:30] game theory done: pure Nash = [] | all Nash = [{'writer_mix': {'RL writer': 0.6849, 'rule_safe (W1)': 0.3151}, 'editor_mix': {'RL editors': 0.302, 'threshold (W1)': 0.698}, 'writer_payoff': 2.5491855303090905, 'editor_payoff': 0.07530392332114444, 'expected_welfare': 0.44011476604768984}] | best-response cycle = ['RL editors', 'RL writer', 'threshold (W1)', 'rule_safe (W1)']

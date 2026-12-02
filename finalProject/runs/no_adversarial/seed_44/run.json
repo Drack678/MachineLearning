@@ -1,0 +1,128 @@
+{
+  "experiment": "no_adversarial",
+  "seed": 44,
+  "best_val_system_score": 0.5800000000000001,
+  "best_episode": 500,
+  "minutes": 1.8,
+  "config": {
+    "name": "no_adversarial",
+    "data": {
+      "min_sentence_chars": 25,
+      "max_sentence_chars": 124,
+      "train_ratio": 0.7,
+      "val_ratio": 0.15,
+      "max_docs_per_split": null
+    },
+    "lm": {
+      "d_model": 96,
+      "n_heads": 4,
+      "n_layers": 2,
+      "dropout": 0.1,
+      "max_len": 128,
+      "batch_size": 32,
+      "steps": 2000,
+      "lr": 0.001,
+      "weight_decay": 0.01,
+      "sample_temperature": 1.15,
+      "prompt_chars": 14
+    },
+    "ae": {
+      "z_dim": 32,
+      "emb_dim": 32,
+      "d_model": 64,
+      "seq_len": 128,
+      "batch_size": 64,
+      "steps": 2000,
+      "lr": 0.002
+    },
+    "bank": {
+      "lm_generated_per_split": {
+        "train": 2000,
+        "val": 500,
+        "test": 500,
+        "unseen": 500
+      },
+      "typo_rate": 0.08,
+      "subtle_typo_rate": 0.03,
+      "classical_svd_dim": 32
+    },
+    "env": {
+      "report_len": 4,
+      "n_candidates": 6,
+      "max_rounds": 3,
+      "n_writers": 1,
+      "defect_prob": [
+        0.8,
+        0.8,
+        0.8
+      ],
+      "flag_penalty": 1.0,
+      "revision_cost": 0.05,
+      "accept_bonus": 1.0,
+      "editor_tp": 1.0,
+      "editor_fp": -0.5,
+      "editor_fn": [
+        -1.0,
+        -1.0,
+        -2.0
+      ],
+      "editor_tn": 0.1,
+      "eval_clean_accept": 1.0,
+      "eval_defect_penalty": [
+        0.5,
+        0.5,
+        1.5
+      ],
+      "eval_revise_cost": 0.05,
+      "eval_reject_clean": -1.0,
+      "eval_reject_defective": 0.3,
+      "editors": [
+        "fluency",
+        "coherence",
+        "factuality"
+      ]
+    },
+    "agent": {
+      "hidden_dim": 96,
+      "use_deep_features": true,
+      "writer_lr": 0.0005,
+      "writer_gamma": 0.6,
+      "writer_tau": 0.01,
+      "writer_batch": 64,
+      "writer_buffer": 30000,
+      "eval_lr": 0.0005,
+      "eval_gamma": 0.8,
+      "eval_tau": 0.01,
+      "eval_batch": 64,
+      "eval_buffer": 20000,
+      "editor_lr": 0.001,
+      "editor_entropy": 0.01,
+      "editor_batch": 64,
+      "editor_epochs": 2
+    },
+    "train": {
+      "episodes": 4000,
+      "warmup_editor_steps": 1500,
+      "epsilon_start": 1.0,
+      "epsilon_end": 0.05,
+      "epsilon_decay_frac": 0.5,
+      "writer_updates_per_episode": 2,
+      "evaluator_updates_per_episode": 1,
+      "learning_starts": 200,
+      "editor_update_every": 2,
+      "adversarial_editors": false,
+      "learn_writer": true,
+      "learn_editors": true,
+      "learn_evaluator": true,
+      "log_every": 50,
+      "val_every": 500,
+      "val_episodes": 400,
+      "seeds": [
+        42,
+        43,
+        44
+      ]
+    },
+    "test_episodes": 600
+  }
+}

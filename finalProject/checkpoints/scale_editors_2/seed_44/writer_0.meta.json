@@ -1,0 +1,8 @@
+{
+  "experiment": "scale_editors_2",
+  "seed": 44,
+  "episode": 3500,
+  "val_system_score": 0.01999999999999999,
+  "agent": "writer",
+  "index": 0
+}

@@ -1,0 +1,7 @@
+{
+  "experiment": "scale_writers_4",
+  "seed": 44,
+  "episode": 2000,
+  "val_system_score": 0.558125,
+  "agent": "editor_fluency"
+}

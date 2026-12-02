@@ -1,0 +1,47 @@
+[17:52:33] device: CPU (sin aceleración GPU detectada) | preset: quick
+[17:52:33] subsampled to 320 documents (8062 sentences)
+[17:52:37] [LM] step 3/60 train_bpc=6.041 val_bpc=5.836
+[17:52:39] [LM] step 6/60 train_bpc=5.582 val_bpc=5.466
+[17:52:40] [LM] step 9/60 train_bpc=5.256 val_bpc=5.154
+[17:52:42] [LM] step 12/60 train_bpc=4.998 val_bpc=4.907
+[17:52:43] [LM] step 15/60 train_bpc=4.767 val_bpc=4.722
+[17:52:45] [LM] step 18/60 train_bpc=4.634 val_bpc=4.593
+[17:52:46] [LM] step 21/60 train_bpc=4.561 val_bpc=4.540
+[17:52:47] [LM] step 24/60 train_bpc=4.528 val_bpc=4.510
+[17:52:49] [LM] step 27/60 train_bpc=4.517 val_bpc=4.472
+[17:52:51] [LM] step 30/60 train_bpc=4.358 val_bpc=4.454
+[17:52:52] [LM] step 33/60 train_bpc=4.427 val_bpc=4.389
+[17:52:54] [LM] step 36/60 train_bpc=4.302 val_bpc=4.342
+[17:52:55] [LM] step 39/60 train_bpc=4.284 val_bpc=4.320
+[17:52:57] [LM] step 42/60 train_bpc=4.282 val_bpc=4.305
+[17:52:58] [LM] step 45/60 train_bpc=4.265 val_bpc=4.258
+[17:53:01] [LM] step 48/60 train_bpc=4.259 val_bpc=4.226
+[17:53:03] [LM] step 51/60 train_bpc=4.239 val_bpc=4.223
+[17:53:05] [LM] step 54/60 train_bpc=4.219 val_bpc=4.227
+[17:53:07] [LM] step 57/60 train_bpc=4.217 val_bpc=4.245
+[17:53:08] [LM] step 60/60 train_bpc=4.242 val_bpc=4.221
+[17:53:10] [AE] step 3/60 train_ce=3.765 val_ce=3.533
+[17:53:12] [AE] step 6/60 train_ce=3.212 val_ce=3.193
+[17:53:13] [AE] step 9/60 train_ce=3.058 val_ce=3.095
+[17:53:15] [AE] step 12/60 train_ce=3.068 val_ce=3.091
+[17:53:18] [AE] step 15/60 train_ce=3.022 val_ce=3.047
+[17:53:21] [AE] step 18/60 train_ce=2.946 val_ce=3.027
+[17:53:23] [AE] step 21/60 train_ce=3.025 val_ce=3.018
+[17:53:26] [AE] step 24/60 train_ce=3.000 val_ce=3.006
+[17:53:28] [AE] step 27/60 train_ce=2.912 val_ce=3.007
+[17:53:30] [AE] step 30/60 train_ce=2.916 val_ce=3.001
+[17:53:32] [AE] step 33/60 train_ce=2.937 val_ce=3.004
+[17:53:34] [AE] step 36/60 train_ce=2.958 val_ce=2.993
+[17:53:36] [AE] step 39/60 train_ce=2.919 val_ce=3.001
+[17:53:38] [AE] step 42/60 train_ce=2.949 val_ce=2.995
+[17:53:39] [AE] step 45/60 train_ce=2.955 val_ce=2.996
+[17:53:41] [AE] step 48/60 train_ce=2.914 val_ce=2.998
+[17:53:43] [AE] step 51/60 train_ce=2.870 val_ce=2.994
+[17:53:45] [AE] step 54/60 train_ce=2.923 val_ce=2.992
+[17:53:47] [AE] step 57/60 train_ce=2.862 val_ce=2.991
+[17:53:48] [AE] step 60/60 train_ce=2.884 val_ce=2.990
+[17:54:32] [bank] train: computing features for 2822 candidates
+[17:54:58] [bank] val: computing features for 2566 candidates
+[17:55:31] [bank] test: computing features for 2486 candidates
+[17:56:07] [bank] unseen: computing features for 2398 candidates
+[17:56:23] done in 3.83 min

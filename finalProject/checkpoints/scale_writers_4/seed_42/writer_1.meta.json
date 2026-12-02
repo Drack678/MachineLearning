@@ -1,0 +1,8 @@
+{
+  "experiment": "scale_writers_4",
+  "seed": 42,
+  "episode": 3500,
+  "val_system_score": 0.655,
+  "agent": "writer",
+  "index": 1
+}
