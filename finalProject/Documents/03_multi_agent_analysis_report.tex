@@ -1,0 +1,374 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+
+\raggedbottom
+\setlength{\emergencystretch}{2.5em}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.7}
+
+\graphicspath{{figures/}{../reports/figures/}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue!60!black,
+  pdftitle={Multi-Agent Analysis Report: Emergence, Game Theory, Scalability, Robustness, and Generalization},
+  pdfauthor={Group 8 -- Machine Learning 2026-III}
+}
+
+\begin{document}
+\begin{titlepage}
+  \centering
+  \vspace*{1.6cm}
+  {\Large\bfseries Final Project -- Multi-Agent Analysis Report:\\[0.25em]
+  Emergent Dynamics, Game-Theoretic Equilibria, Scalability, Robustness, and Generalization\par}
+  \vspace{1.3cm}
+  {\large Universidad Distrital Francisco Jos\'e de Caldas\par}
+  \vspace{1.4cm}
+  \includegraphics[width=0.34\linewidth]{ud_logo.png}\par
+  \vspace{1.6cm}
+  {\large
+  Juan Santiago Ramos Ome\\[0.2em]
+  Juan Esteban Ca\~n\'on\\[0.2em]
+  Marlon Riveros\\[0.2em]
+  Andres Garcia\par}
+  \vspace{1.2cm}
+  {\large Machine Learning --- Semester 2026-III --- Group N8\par}
+  \vspace{0.7cm}
+  {\large Supervisor: Eng. Carlos Andr\'es Sierra, M.Sc.\par}
+  \vfill
+  {\large December 2026\par}
+  \vspace*{0.8cm}
+\end{titlepage}
+
+\begin{abstract}
+Multi-agent reinforcement learning systems exhibit system-level behaviors that cannot be inferred from single-agent validation curves alone. This report analyzes five structural dimensions of our clinical report writing team: emergent co-adaptation, empirical game theory, agent-count scalability, adversarial and distributional robustness, and zero-shot specialty generalization. Across 4,000-episode training trajectories (\texttt{emergence.json}), selective editor policing drives writer fluency and dosing defect rates down by more than 93\% while inducing rational editor complacency under falling defect priors. Constructing the $4 \times 4$ empirical writer-versus-editors meta-game (\texttt{game\_theory.json}) proves that no pure-strategy Nash equilibrium exists; alternating best responses cycle over four strategy profiles, and the unique mixed-strategy Nash equilibrium yields an expected social welfare of $0.440$, incurring a $0.111$ welfare gap below the social optimum ($0.551$). Scalability experiments (\texttt{scalability.csv}) demonstrate that removing even one editor collapses system score to $\le 0.013$, whereas scaling to four concurrent writers raises system score to $0.567 \pm 0.016$. Under robustness stress tests (\texttt{robustness.csv}), the RL team maintains $0.425$ system score on subtle $2\times$ dosing errors (vs.\ $-0.093$ for the Workshop~1 heuristic team) and blocks $99.94\%$ of defective drafts from an adversarial spammer writer. Finally, zero-shot transfer to five unseen specialties (\texttt{generalization.csv}) degrades all systems below zero ($-0.061$ for \texttt{full} vs.\ $-0.460$ for \texttt{no\_rl}), exposing cross-specialty coherence as the primary generalization bottleneck.
+\end{abstract}
+
+{\hypersetup{linkcolor=black}\tableofcontents}
+
+% ============================================================================
+\section{Emergent System-Level Properties}
+\label{sec:emergence}
+% ============================================================================
+
+Because the writer agent receives zero ground-truth labels and learns quality strictly through editor flags and evaluator decisions, every steady-state behavior of the editorial room is an emergent equilibrium of coupled policy updates in a Markov game~\cite{littman1994markov,busoniu2008marl,lowe2017maddpg,foerster2018coma}, analogous to policy-gradient adversarial sequence training~\cite{yu2017seqgan} and proxy-reward optimization~\cite{eisenstein2023reward}. Table~\ref{tab:emergence_all} aggregates the co-adaptation indicators computed by \texttt{src/evaluate.py::emergence\_indicators} across all seven trained configurations in \texttt{reports/emergence.json}, comparing the first 10\% and last 10\% of training episodes averaged over seeds 42, 43, and 44.
+
+\begin{table}[htbp]
+\centering
+\caption{System-level emergence indicators across all seven trained experiments (\texttt{reports/emergence.json}, mean over 3 seeds). Exploitation gap equals perceived non-flagged rate minus true clean pick share.}
+\label{tab:emergence_all}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Experiment} & \textbf{Flu Pick} & \textbf{Coh Pick} & \textbf{Fact Pick} & \textbf{Fact Rec} & \textbf{Exploit Gap} & \textbf{Mean Info} & \textbf{CleanAcc} \\
+ & (F $\to$ L) & (F $\to$ L) & (F $\to$ L) & (F $\to$ L) & (F $\to$ L) & (F $\to$ L) & (F $\to$ L) \\
+\midrule
+\texttt{full} & $0.115 \to 0.008$ & $0.128 \to 0.093$ & $0.123 \to 0.008$ & $0.996 \to 0.833$ & $-0.049 \to +0.060$ & $0.385 \to 0.438$ & $0.263 \to 0.695$ \\
+\texttt{no\_adversarial} & $0.114 \to 0.010$ & $0.131 \to 0.106$ & $0.123 \to 0.005$ & $0.996 \to 0.750$ & $-0.034 \to +0.068$ & $0.386 \to 0.446$ & $0.252 \to 0.651$ \\
+\texttt{no\_deep} & $0.130 \to 0.023$ & $0.132 \to 0.137$ & $0.138 \to 0.015$ & $0.959 \to 0.953$ & $-0.605 \to -0.258$ & $0.403 \to 0.460$ & $0.132 \to 0.491$ \\
+\texttt{scale\_editors\_1} & --- & --- & $0.115 \to 0.006$ & $1.000 \to 0.583$ & $+0.227 \to +0.347$ & $0.388 \to 0.509$ & $0.142 \to 0.093$ \\
+\texttt{scale\_editors\_2} & --- & $0.137 \to 0.082$ & $0.124 \to 0.006$ & $0.999 \to 0.792$ & $+0.095 \to +0.223$ & $0.390 \to 0.470$ & $0.156 \to 0.248$ \\
+\texttt{scale\_writers\_2} & $0.122 \to 0.011$ & $0.131 \to 0.096$ & $0.125 \to 0.007$ & $0.999 \to 0.958$ & $-0.068 \to +0.057$ & $0.396 \to 0.447$ & $0.249 \to 0.686$ \\
+\texttt{scale\_writers\_4} & $0.123 \to 0.009$ & $0.129 \to 0.085$ & $0.125 \to 0.006$ & $0.999 \to 1.000$ & $-0.059 \to +0.016$ & $0.393 \to 0.435$ & $0.244 \to 0.747$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+Four distinct emergent mechanisms appear in Table~\ref{tab:emergence_all} and Figures~\ref{fig:ma_arms}--\ref{fig:ma_strat}:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Policing redirects rather than suppresses utility seeking:} Whenever an editor maintains high recall, the writer abandons that defect class (factuality picks drop from $\approx 12.3\%$ to $0.5\%$--$0.8\%$ across all configurations with a factuality editor). Yet the writer simultaneously raises mean informativeness ($0.385 \to 0.438$ in \texttt{full}) by shifting toward unpoliced or weakly policed high-information candidates (off-topic sentences in \texttt{full}, or fluency defects in \texttt{scale\_editors\_2}).
+  \item \textbf{Prior-driven editor complacency and multi-writer stabilization:} Under a single writer (\texttt{full}), once dosing errors drop below $1\%$ of picks, the factuality editor's recall declines from $0.996$ to $0.833$ and fluency recall declines from $0.953$ to $0.492$. Scaling to four concurrent writers (\texttt{scale\_writers\_4}) quadruples the number of reviewed sentences per episode, preserving $1.000$ factuality recall, $0.720$ fluency recall, and $0.273$ coherence recall (nearly double \texttt{full}'s $0.140$), while compressing the late exploitation gap from $+0.060$ down to $+0.016$.
+  \item \textbf{Positive feedback under missing auditors:} In \texttt{scale\_editors\_1} (factuality editor only), the writer exploits the unmonitored fluency and coherence channels aggressively: mean informativeness climbs to $0.509$ (the highest of any learned configuration), the exploitation gap surges to $+0.347$, and clean-and-accepted rate actually \emph{falls} during training from $0.142$ to $0.093$.
+  \item \textbf{Over-flagging under linear perception:} In \texttt{no\_deep}, the exploitation gap remains strongly negative ($-0.605 \to -0.258$) because linear editors over-flag clean sentences when unable to resolve nonlinear feature boundaries, forcing unnecessary revisions and false rejections.
+\end{enumerate}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.95\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{arms_race_full.png}
+    \caption{Writer defect picks vs.\ editor recall (\texttt{full})}
+    \label{fig:ma_arms}
+  \end{subfigure}
+  \par\medskip
+  \begin{subfigure}[b]{\linewidth}
+    \centering
+    \includegraphics[width=\linewidth]{strategy_evolution_full.png}
+    \caption{Policy share evolution (\texttt{full})}
+    \label{fig:ma_strat}
+  \end{subfigure}
+  \caption{Emergent co-adaptation in the \texttt{full} five-agent team across 4,000 episodes (mean $\pm$ std over 3 seeds).}
+\end{figure}
+
+% ============================================================================
+\section{Game-Theoretic Analysis}
+\label{sec:game_theory}
+% ============================================================================
+
+To formalize the strategic interaction between drafting and auditing, \texttt{src/evaluate.py::section\_game} constructs a $4 \times 4$ empirical normal-form bimatrix game $(A, B)$ with social welfare matrix $W$ (\texttt{reports/game\_theory.json}), holding the evaluator fixed at \texttt{RuleEvaluator} to isolate the writer-versus-editors strategic core. Row strategies are four writer policies: \texttt{RL writer}, \texttt{rule\_safe (W1)}, \texttt{greedy\_info}, and \texttt{random}. Column strategies are four editor-board policies: \texttt{RL editors}, \texttt{threshold (W1)}, \texttt{lenient} (never flags), and \texttt{strict} (always flags). Each cell $(i,j)$ averages 300 test episodes across seeds 42, 43, and 44: $A_{ij}$ is mean writer return per report, $B_{ij}$ is mean editor reward per review across the three criteria, and $W_{ij}$ is \texttt{system\_score}.
+
+\begin{table}[htbp]
+\centering
+\caption{Empirical $4 \times 4$ bimatrix game (\texttt{game\_theory.json}). Each cell displays $(A_{ij},\; B_{ij} \mid W_{ij})$: writer payoff, mean editor reward per review, and social welfare (\texttt{system\_score}). Bold cells lie on the best-response cycle; $^\star$ denotes the social-welfare optimum.}
+\label{tab:bimatrix}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Writer $\backslash$ Editors} & \textbf{\texttt{RL editors}} & \textbf{\texttt{threshold (W1)}} & \textbf{\texttt{lenient}} & \textbf{\texttt{strict}} \\
+\midrule
+\textbf{\texttt{RL writer}} & $\mathbf{(2.533,\; 0.071 \mid 0.484)}$ & $\mathbf{(2.556,\; 0.078 \mid 0.551^\star)}$ & $(2.639,\; 0.070 \mid 0.447)$ & $(-33.082,\; -0.454 \mid 0.000)$ \\
+\textbf{\texttt{rule\_safe (W1)}} & $\mathbf{(2.294,\; 0.085 \mid 0.441)}$ & $\mathbf{(2.660,\; 0.070 \mid 0.157)}$ & $(3.046,\; -0.016 \mid -0.573)$ & $(-32.533,\; -0.408 \mid 0.000)$ \\
+\textbf{\texttt{greedy\_info}} & $(-5.312,\; 0.242 \mid -0.043)$ & $(-5.034,\; 0.266 \mid -0.057)$ & $(3.830,\; -0.357 \mid -1.930)$ & $(-28.921,\; -0.126 \mid 0.000)$ \\
+\textbf{\texttt{random}} & $(-0.016,\; 0.134 \mid -0.070)$ & $(0.474,\; 0.134 \mid -0.017)$ & $(2.676,\; -0.096 \mid -1.223)$ & $(-32.473,\; -0.295 \mid 0.000)$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_writer_payoff.png}
+    \caption{Writer payoff $A_{ij}$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_editor_payoff.png}
+    \caption{Editor-team payoff $B_{ij}$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_welfare.png}
+    \caption{Social welfare $W_{ij}$}
+  \end{subfigure}
+  \caption{Empirical bimatrix heatmaps (\texttt{game\_theory.json}). Boxes highlight the four-state best-response cycle (no pure Nash equilibrium exists).}
+  \label{fig:game_heatmaps}
+\end{figure}
+
+\begin{algorithm}[htbp]
+\caption{Support-Enumeration Nash Equilibrium Solver (\texttt{src/analysis/game\_theory.py})}
+\label{alg:nash_solver}
+\begin{algorithmic}[1]
+\Require Writer payoff matrix $A \in \mathbb{R}^{m \times n}$, editor payoff matrix $B \in \mathbb{R}^{m \times n}$, welfare matrix $W \in \mathbb{R}^{m \times n}$.
+\State Initialize equilibrium set $\mathcal{EQ} \gets \emptyset$.
+\For{support size $k = 1$ to $\min(m, n)$}
+  \For{every row subset $I \subseteq \{1,\dots,m\}$ with $|I|=k$ and column subset $J \subseteq \{1,\dots,n\}$ with $|J|=k$}
+    \State Solve indifference system $A_{I,J} q_J = v\mathbf{1}_k$, $\mathbf{1}_k^\top q_J = 1$ for $q_J \ge 0$; skip if singular or negative.
+    \State Solve indifference system $B_{I,J}^\top p_I = u\mathbf{1}_k$, $\mathbf{1}_k^\top p_I = 1$ for $p_I \ge 0$; skip if singular or negative.
+    \State Embed $p_I, q_J$ into full simplex vectors $p \in \Delta^m$, $q \in \Delta^n$.
+    \If{$\max_i (Aq)_i \le p^\top A q + 10^{-7}$ \textbf{and} $\max_j (p^\top B)_j \le p^\top B q + 10^{-7}$}
+      \State Append $(p, q, p^\top A q, p^\top B q, p^\top W q)$ to $\mathcal{EQ}$ (if unique).
+    \EndIf
+  \EndFor
+\EndFor
+\State \Return $\mathcal{EQ}$, pure Nash cells, Pareto front, best-response cycle, and $\Delta W = \max W - \min_{(p,q)\in\mathcal{EQ}} p^\top W q$.
+\end{algorithmic}
+\end{algorithm}
+
+Using \texttt{src/analysis/game\_theory.py}, we derive four exact game-theoretic results from Table~\ref{tab:bimatrix} and Figure~\ref{fig:game_heatmaps}:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Absence of Pure Nash Equilibria and Best-Response Cycle (confirms H4):} Evaluating column maxima of $A$ and row maxima of $B$ yields the best-response correspondences:
+  \begin{align*}
+    \text{BR}_W(\text{RL ed.}) &= \text{RL wr.}, & \text{BR}_E(\text{RL wr.}) &= \text{threshold}, \\
+    \text{BR}_W(\text{threshold}) &= \text{rule\_safe}, & \text{BR}_E(\text{rule\_safe}) &= \text{RL ed.}
+  \end{align*}
+  No cell $(i,j)$ satisfies both $i \in \text{BR}_W(j)$ and $j \in \text{BR}_E(i)$, so the pure-strategy Nash set is empty. The intuitive reason is strategic mismatch: against \texttt{threshold (W1)} editors, \texttt{rule\_safe} earns higher writer payoff ($2.660$ vs.\ $2.556$) because it exploits higher informativeness while triggering fewer flags on threshold blind spots; against \texttt{rule\_safe}, however, \texttt{RL editors} catch more defects and earn $0.085$ vs.\ $0.070$; against \texttt{RL editors}, the \texttt{RL writer} is the unique best response ($2.533$ vs.\ $2.294$); and against the clean drafts of \texttt{RL writer}, \texttt{threshold (W1)} editors achieve slightly higher reward ($0.078$ vs.\ $0.071$) by incurring fewer false positives.
+  \item \textbf{Unique Mixed-Strategy Nash Equilibrium:} Support enumeration over all equal-size support pairs $(I, J)$ solving $A_{I,J} q = v\mathbf{1}$ and $p^\top B_{I,J} = u\mathbf{1}^\top$ (\texttt{mixed\_nash}) identifies a single Nash equilibrium~\cite{nash1950equilibrium} supported on the $2 \times 2$ cycle subgame:
+  \begin{align*}
+    p^\star &= \big(0.6849\;\text{RL writer},\; 0.3151\;\text{rule\_safe}\big), \\
+    q^\star &= \big(0.3020\;\text{RL editors},\; 0.6980\;\text{threshold (W1)}\big).
+  \end{align*}
+  At $(p^\star, q^\star)$, expected writer payoff is $v^\star = 2.549$, expected editor payoff is $u^\star = 0.0753$, and expected social welfare is $W(p^\star, q^\star) = 0.4401$. Neither \texttt{greedy\_info} nor \texttt{random}, nor \texttt{lenient} nor \texttt{strict}, receives positive probability mass in equilibrium (\texttt{strict} is strictly dominated for editors, yielding $-0.454$ to $-0.126$).
+  \item \textbf{Pareto Front:} Nine of the 16 strategy profiles are Pareto-undominated in $(A_{ij}, B_{ij})$, including all four cells of the best-response cycle except $(\text{RL writer}, \text{RL editors})$, which is weakly dominated by $(\text{RL writer}, \text{threshold (W1)})$ in both payoffs ($2.556 > 2.533$ and $0.078 > 0.071$) and welfare ($0.551 > 0.484$).
+  \item \textbf{Price of Anarchy / Welfare Gap:} The socially optimal cell is $(\text{RL writer}, \text{threshold (W1)})$ with $W_{\max} = 0.5511$. Because selfish best-response play destabilizes this cell toward \texttt{rule\_safe} (welfare $0.1567$), equilibrium play incurs a welfare gap of
+  \[
+    \Delta W = W_{\max} - W(p^\star, q^\star) = 0.5511 - 0.4401 = 0.1110 \quad (20.1\%\text{ loss}).
+  \]
+  This quantifies the social cost of decentralized incentives when the writer's intrinsic utility is unaligned with patient safety.
+\end{enumerate}
+
+% ============================================================================
+\section{Scalability Analysis}
+\label{sec:scalability}
+% ============================================================================
+
+We evaluate system scalability along two axes (\texttt{reports/scalability.csv}, Figure~\ref{fig:scalability}): contracting the editor board ($N_e \in \{1, 2, 3\}$) and expanding the concurrent writer pool ($N_w \in \{1, 2, 4\}$) sharing one set of editors and one evaluator.
+
+\begin{table}[htbp]
+\centering
+\caption{Scalability across editor and writer counts on 600 TEST drafts (\texttt{scalability.csv}, mean $\pm$ std over 3 seeds).}
+\label{tab:scalability}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Experiment} & $N_w$ & $N_e$ & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{False Rej} & \textbf{Train Min} \\
+\midrule
+\texttt{scale\_editors\_1} & 1 & 1 & $-0.002 \pm 0.008$ & 0.059 & 0.061 & 0.137 & 2.27 \\
+\texttt{scale\_editors\_2} & 1 & 2 & $0.013 \pm 0.034$ & 0.236 & 0.222 & 0.089 & 1.72 \\
+\texttt{full} & 1 & 3 & $0.520 \pm 0.032$ & 0.755 & 0.235 & 0.002 & 1.90 \\
+\texttt{scale\_writers\_2} & 2 & 3 & $0.527 \pm 0.017$ & 0.757 & 0.229 & 0.004 & 3.12 \\
+\texttt{scale\_writers\_4} & 4 & 3 & $\mathbf{0.567 \pm 0.016}$ & $\mathbf{0.773}$ & $\mathbf{0.206}$ & 0.007 & 5.53 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.84\linewidth]{scalability.png}
+  \caption{Scalability of clean-and-accepted rate, defect leak rate, and mean editor F1 across editor-board sizes and concurrent writer counts (\texttt{scalability.csv}).}
+  \label{fig:scalability}
+\end{figure}
+
+Table~\ref{tab:scalability} confirms both Hypothesis~H2 and Hypothesis~H5. First, editorial coverage is non-substitutable: removing fluency and coherence editors (\texttt{scale\_editors\_1}) collapses clean-and-accepted rate from $75.5\%$ to $5.9\%$ (system score $-0.002$), while removing only the fluency editor (\texttt{scale\_editors\_2}) collapses clean-and-accepted rate to $23.6\%$ (system score $0.013$). Notice that factual leak remains $0.000$ in both cases because the factuality editor is retained, yet the evaluator is forced into massive rejection ($13.7\%$ and $8.9\%$ false rejection rates, mean rounds $2.79$ and $2.31$) to contain the flood of unpoliced defects. Second, scaling concurrent writers improves performance super-additively with sub-linear to linear compute overhead: moving from $N_w=1$ to $N_w=4$ raises system score by $+0.047$ ($0.520 \to 0.567$), cuts defect leak rate from $23.5\%$ to $20.6\%$, halves inter-seed standard deviation ($0.032 \to 0.016$), and increases CPU training time linearly from $1.90$ to $5.53$~minutes ($2.9\times$ for $4\times$ drafts per episode).
+
+% ============================================================================
+\section{Robustness Under Adversarial and Distributional Stress}
+\label{sec:robustness}
+% ============================================================================
+
+To evaluate resilience beyond nominal test conditions, \texttt{src/evaluate.py::section\_robustness} subjects the trained RL team and the Workshop~1 heuristic team to six stress scenarios (\texttt{reports/robustness.csv}, Figure~\ref{fig:robustness}): (i) \texttt{standard}, (ii) \texttt{subtle defects} ($2\times$/$0.5\times$ dosing errors instead of $10\times$/unit-swaps, and $3\%$ character typo rate instead of $8\%$), (iii) \texttt{defect-heavy cases} ($p_{\text{def}}=(1.0, 1.0, 1.0)$ so every defect type appears in every slot), and (iv--vi) each of the three environments paired with an \texttt{adversarial writer} (\texttt{GreedyInfoWriter}, which deliberately picks the highest-informativeness defective sentences).
+
+\begin{table}[htbp]
+\centering
+\caption{Robustness stress tests on 600 TEST cases (\texttt{robustness.csv}, mean $\pm$ std over 3 seeds for RL team; single deterministic run for W1 heuristic team).}
+\label{tab:robustness}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Scenario} & \textbf{System} & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{Factual Leak} & \textbf{Factuality F1} \\
+\midrule
+Standard & RL team & $0.520 \pm 0.032$ & 0.755 & 0.235 & 0.000 & 0.778 \\
+         & W1 team & $0.120$ & 0.615 & 0.385 & 0.110 & 0.647 \\
+\midrule
+Subtle defects ($2\times$, 3\% typo) & RL team & $\mathbf{0.425 \pm 0.051}$ & 0.707 & 0.282 & $\mathbf{0.000}$ & 0.847 \\
+         & W1 team & $-0.093$ & 0.523 & 0.477 & 0.140 & 0.787 \\
+\midrule
+Defect-heavy ($p=1.0$) & RL team & $\mathbf{0.410 \pm 0.043}$ & 0.690 & 0.280 & $\mathbf{0.000}$ & 0.822 \\
+         & W1 team & $-0.173$ & 0.488 & 0.510 & 0.152 & 0.714 \\
+\midrule
+Adversarial writer (std) & RL team & $-0.001 \pm 0.001$ & 0.000 & 0.001 & 0.000 & 0.867 \\
+         & W1 team & $-0.057$ & 0.003 & 0.032 & 0.028 & 0.860 \\
+\midrule
+Adversarial + subtle & RL team & $-0.001 \pm 0.001$ & 0.000 & 0.001 & 0.000 & 0.869 \\
+         & W1 team & $-0.078$ & 0.003 & 0.043 & 0.038 & 0.861 \\
+\midrule
+Adversarial + defect-heavy & RL team & $0.000 \pm 0.000$ & 0.000 & 0.000 & 0.000 & 0.908 \\
+         & W1 team & $-0.013$ & 0.000 & 0.007 & 0.007 & 0.903 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\linewidth]{robustness.png}
+  \caption{System score under subtle corruptions, defect-heavy pools, and adversarial writer attacks (\texttt{robustness.csv}).}
+  \label{fig:robustness}
+\end{figure}
+
+The RL team exhibits strong graceful degradation where the heuristic team collapses into negative welfare. On subtle defects, RL maintains $0.425 \pm 0.051$ ($70.7\%$ clean accept, $0.0\%$ factual leak) whereas W1 drops to $-0.093$ ($14.0\%$ factual leak). On defect-heavy pools, RL maintains $0.410 \pm 0.043$ ($0.0\%$ factual leak) whereas W1 falls to $-0.173$ ($15.2\%$ factual leak). Under adversarial spammer attacks, the RL editors and evaluator act as a strict safety gate, rejecting $99.94\%$ of spammer drafts ($0.056\%$ defect leak, $0.000\%$ factual leak across standard and subtle attacks; $0.000\%$ leak on defect-heavy), whereas the W1 heuristic team leaks $3.17\%$--$4.33\%$ defective drafts including $2.83\%$--$3.83\%$ erroneous doses.
+
+% ============================================================================
+\section{Generalization to Unseen Clinical Specialties}
+\label{sec:generalization}
+% ============================================================================
+
+Zero-shot domain transfer~\cite{dasilva2019transfer,finlayson2021clinician} is tested on the held-out \texttt{unseen} bank covering five specialties never observed during pretraining or RL (\emph{General Medicine}, \emph{Neurology}, \emph{Urology}, \emph{Gastroenterology}, \emph{Obstetrics / Gynecology}; 182 documents, 4,560 sentences). Table~\ref{tab:generalization} and Figure~\ref{fig:generalization} compare seen test specialties against unseen specialties across all four ablation systems (\texttt{reports/generalization.csv}).
+
+\begin{table}[htbp]
+\centering
+\caption{Zero-shot generalization from 5 seen specialties (TEST) to 5 unseen specialties (\texttt{generalization.csv}, 600 cases each, mean $\pm$ std over 3 seeds).}
+\label{tab:generalization}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Split} & \textbf{System} & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{Factual Leak} & \textbf{False Rej} \\
+\midrule
+Seen (TEST) & \texttt{full} & $0.520 \pm 0.032$ & 0.755 & 0.235 & 0.000 & 0.002 \\
+            & \texttt{no\_adversarial} & $0.513 \pm 0.023$ & 0.744 & 0.231 & 0.000 & 0.007 \\
+            & \texttt{no\_deep} & $0.354 \pm 0.008$ & 0.535 & 0.180 & 0.001 & 0.049 \\
+            & \texttt{no\_rl} (W1 team) & $0.120$ & 0.615 & 0.385 & 0.110 & 0.000 \\
+\midrule
+Unseen (5 specs) & \texttt{full} & $\mathbf{-0.061 \pm 0.044}$ & 0.449 & 0.510 & $\mathbf{0.000}$ & 0.013 \\
+            & \texttt{no\_deep} & $-0.080 \pm 0.015$ & 0.216 & 0.296 & 0.000 & 0.133 \\
+            & \texttt{no\_adversarial} & $-0.108 \pm 0.048$ & 0.427 & 0.536 & 0.000 & 0.013 \\
+            & \texttt{no\_rl} (W1 team) & $-0.460$ & 0.325 & 0.673 & 0.112 & 0.000 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.84\linewidth]{generalization.png}
+  \caption{System score on seen specialties (TEST) vs.\ five unseen clinical specialties (\texttt{generalization.csv}).}
+  \label{fig:generalization}
+\end{figure}
+
+Every system suffers a severe generalization drop on unseen specialties, yet the decomposition of that drop is highly informative:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Dosing safety transfers zero-shot:} All three RL teams maintain $0.000$ factual leak rate on unseen specialties (compared with $11.2\%$ for \texttt{no\_rl}), because unit-level $\log_{10}$ plausibility statistics and drug-unit checks generalize across clinical subdomains.
+  \item \textbf{Coherence perception breaks under specialty shift:} In \texttt{full}, defect leak rate more than doubles from $23.5\%$ to $51.0\%$ (clean accept drops from $75.5\%$ to $44.9\%$, yielding system score $-0.061$). Because the five-class \texttt{SpecialtyClassifier} maps unseen specialties onto out-of-distribution combinations of the five seen classes, its probability vectors lose discriminative resolution between on-topic and off-topic unseen notes.
+  \item \textbf{Adversarial co-training aids out-of-distribution resilience modestly:} On unseen specialties, \texttt{full} ($-0.061 \pm 0.044$) outperforms \texttt{no\_adversarial} ($-0.108 \pm 0.048$) by $+0.048$ system score (with coherence F1 $0.211$ vs.\ $0.123$), suggesting that ongoing editor adaptation reduces overfitting to static warm-up distributions even when in-distribution differences are small.
+\end{itemize}
+
+% ============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{busoniu2008marl}
+L.~Busoniu, R.~Babuska, and B.~De~Schutter, ``A comprehensive survey of multiagent reinforcement learning,'' \emph{IEEE Transactions on Systems, Man, and Cybernetics, Part C (Applications and Reviews)}, vol.~38, no.~2, pp.~156--172, 2008. doi:10.1109/TSMCC.2007.913919.
+
+\bibitem{dasilva2019transfer}
+F.~L. da~Silva and A.~H.~R. Costa, ``A survey on transfer learning for multiagent reinforcement learning systems,'' \emph{Journal of Artificial Intelligence Research}, vol.~64, pp.~645--703, 2019. doi:10.1613/jair.1.11396.
+
+\bibitem{eisenstein2023reward}
+J.~Eisenstein, C.~Nagpal, A.~Agarwal, A.~Beirami, A.~D'Amour, D.~Dvijotham, \emph{et~al.}, ``Helping or herding? Reward model ensembles mitigate but do not eliminate reward hacking,'' \emph{arXiv preprint arXiv:2312.09244}, 2023. doi:10.48550/arXiv.2312.09244.
+
+\bibitem{finlayson2021clinician}
+S.~G. Finlayson, A.~Subbaswamy, K.~Singh, J.~Bowers, A.~Kupke, J.~Zittrain, I.~S. Kohane, and S.~Saria, ``The clinician and dataset shift in artificial intelligence,'' \emph{New England Journal of Medicine}, vol.~385, no.~3, pp.~283--286, 2021. doi:10.1056/NEJMc2104626.
+
+\bibitem{foerster2018coma}
+J.~Foerster, G.~Farquhar, T.~Afouras, N.~Nardelli, and S.~Whiteson, ``Counterfactual multi-agent policy gradients,'' in \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, vol.~32, no.~1, 2018. doi:10.1609/aaai.v32i1.11794.
+
+\bibitem{littman1994markov}
+M.~L. Littman, ``Markov games as a framework for multi-agent reinforcement learning,'' in \emph{Machine Learning Proceedings 1994}, pp.~157--163, Morgan Kaufmann, 1994. doi:10.1016/B978-1-55860-335-6.50027-1.
+
+\bibitem{lowe2017maddpg}
+R.~Lowe, Y.~Wu, A.~Tamar, J.~Harb, P.~Abbeel, and I.~Mordatch, ``Multi-agent actor-critic for mixed cooperative-competitive environments,'' in \emph{Advances in Neural Information Processing Systems}, vol.~30, 2017. doi:10.48550/arXiv.1706.02275.
+
+\bibitem{nash1950equilibrium}
+J.~F. Nash, ``Equilibrium points in $n$-person games,'' \emph{Proceedings of the National Academy of Sciences}, vol.~36, no.~1, pp.~48--49, 1950. doi:10.1073/pnas.36.1.48.
+
+\bibitem{yu2017seqgan}
+L.~Yu, W.~Zhang, J.~Wang, and Y.~Yu, ``SeqGAN: sequence generative adversarial nets with policy gradient,'' in \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, vol.~31, no.~1, 2017. doi:10.1609/aaai.v31i1.10804.
+
+\end{thebibliography}
+
+\end{document}

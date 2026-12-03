@@ -1,0 +1,1583 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+
+\raggedbottom
+\setlength{\emergencystretch}{2.5em}
+\graphicspath{{figures/}{../reports/figures/}}
+
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.7}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{5}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue!60!black,
+  pdftitle={Iterative Clinical Report Writing with Multi-Agent Editor and Evaluator Policies},
+  pdfauthor={Group 8 -- Machine Learning 2026-III}
+}
+
+\begin{document}
+
+% ============================================================================
+% TITLE PAGE
+% ============================================================================
+\begin{titlepage}
+  \centering
+  \vspace*{1.6cm}
+  {\Large\bfseries Final Project -- Master Technical Report:\\[0.25em]
+  Iterative Clinical Report Writing with Multi-Agent Editor and Evaluator Policies\par}
+  \vspace{1.3cm}
+  {\large Universidad Distrital Francisco Jos\'e de Caldas\par}
+  \vspace{1.4cm}
+  \includegraphics[width=0.34\linewidth]{ud_logo.png}\par
+  \vspace{1.6cm}
+  {\large
+  Juan Santiago Ramos Ome\\[0.2em]
+  Juan Esteban Ca\~n\'on\\[0.2em]
+  Marlon Riveros\\[0.2em]
+  Andres Garcia\par}
+  \vspace{1.2cm}
+  {\large Machine Learning --- Semester 2026-III --- Group N8\par}
+  \vspace{0.7cm}
+  {\large Supervisor: Eng. Carlos Andr\'es Sierra, M.Sc.\par}
+  \vfill
+  {\large December 2026\par}
+  \vspace*{0.8cm}
+\end{titlepage}
+
+% ============================================================================
+% ABSTRACT
+% ============================================================================
+\begin{abstract}
+Automating clinical report composition presents a structural multi-objective conflict: maximizing clinical information density rewards technical terminology and numerical medication dosages, yet those exact surface cues also appear in hazardous ten-fold dosing errors and verbose language-model hallucinations. Monolithic text-generation objectives struggle to balance informativeness, grammatical fluency, cross-specialty coherence, and patient safety without succumbing to reward hacking. We present a five-agent reinforcement learning (RL) architecture for iterative clinical report writing built on the de-identified MTSamples transcription corpus while integrating frozen perception, representation, RL, generative, and clinical domain-adaptation assets from Workshops~1 through~6. A permutation-equivariant Double and Dueling Deep Q-Network (DQN) writer drafts four-sentence reports from candidate pools containing authentic clinical sentences alongside planted fluency, off-topic coherence, and dosing defects. Three specialized on-policy REINFORCE editors with learned baselines audit newly written sentences along orthogonal perception channels, and a Double and Dueling DQN evaluator decides whether to accept, request revision (up to three rounds), or reject each draft.
+
+Across 600 held-out test cases and three random seeds (42, 43, 44), the full multi-agent system achieves a safety-weighted system score of $0.520 \pm 0.032$, publishing $75.5\% \pm 1.8\%$ clean reports with $0.0\%$ published dosing errors, compared with $0.120$ system score and $11.0\%$ published dosing errors for the Workshop~1 heuristic team (\texttt{no\_rl}). Paired bootstrap resampling ($2{,}000$ replicates) confirms statistically significant clean-acceptance gains over both \texttt{no\_rl} ($+0.140$, 95\% CI $[0.103, 0.176]$) and the classical-feature linear ablation \texttt{no\_deep} ($+0.220$, 95\% CI $[0.188, 0.252]$), whereas freezing editors after warm-up (\texttt{no\_adversarial}) produces no significant difference ($+0.011$, 95\% CI $[-0.009, 0.031]$). Role-wise swaps show that the RL advantage concentrates in the writer ($0.520$ vs.\ $0.409$ for the rule writer), while fixed-threshold editors ($0.529$) and the rule evaluator ($0.536$) match their learned counterparts. Game-theoretic analysis of the $4 \times 4$ writer-versus-editors meta-game proves the absence of pure Nash equilibria, reveals a four-state best-response cycle, and identifies a unique mixed Nash equilibrium incurring a $0.111$ welfare gap below the social optimum ($0.551$). Scaling to four concurrent writers raises system score to $0.567 \pm 0.016$ while stabilizing editor recall, whereas removing even one editor collapses system score to $\le 0.013$. Stress tests confirm graceful degradation under subtle $2\times$ dosing errors ($0.425$ vs.\ $-0.093$ for W1) and $99.94\%$ interception of an adversarial spammer writer. Finally, clinical validation exposes three deployment barriers, namely minority-specialty hidden stratification ($70.4\%$ \emph{Orthopedic} leak rate), zero-shot collapse on unseen specialties ($-0.061$ system score), and residual protected health information (305 exact-date matches), motivating a concrete HL7 FHIR / SMART on FHIR integration architecture with human-in-the-loop attestation and continuous drift governance.
+\end{abstract}
+
+{\hypersetup{linkcolor=black}\tableofcontents}
+
+% ============================================================================
+% SECTION 1: INTRODUCTION
+% ============================================================================
+\section{Introduction}
+\label{ch:intro}
+
+\subsection{Problem Motivation}
+
+Clinical documentation consumes a substantial fraction of physician working time while serving as the primary legal and operational substrate for patient care, billing, and interdisciplinary handoffs~\cite{kelly2019key,henry2020n2c2}. Every operative note, consultation record, or radiology report must satisfy four simultaneous requirements: it must convey dense clinical facts, read fluently without transcription or generation noise, remain topically coherent with the patient's clinical specialty and encounter context, and maintain strict factual accuracy on medication dosages and physiological measurements.
+
+Automating or assisting this drafting process exposes an inherent optimization conflict. Any utility function that rewards clinical informativeness (technical vocabulary density, sentence length, and presence of quantitative measurements) inadvertently assigns high scores to dangerous failure modes. In our candidate bank built from de-identified MTSamples clinical transcriptions, sentences containing planted $10\times$ dosing errors or unit swaps (\texttt{mg} $\leftrightarrow$ \texttt{mcg}) average $0.647$ clinical informativeness on the training split, nearly double the $0.350$ average of authentic clean sentences, because they retain clinical terminology and numeric dosage tokens. Similarly, character language-model continuations average $0.370$ informativeness because autoregressive sampling produces verbose, technical-sounding prose. A single agent trained to maximize utility without structured oversight will therefore exploit these high-informativeness defects, a classic manifestation of specification gaming and reward hacking~\cite{eisenstein2023reward}.
+
+Real healthcare organizations resolve this conflict not by relying on a single omniscient writer, but through institutional separation of duties. Attending physicians or residents draft clinical notes; specialized reviewers such as clinical pharmacists and quality auditors verify dosages, units, and specialty routing along focused inspection channels; and a release gate determines whether the draft enters the Electronic Health Record (EHR) or returns for targeted revision. Modeling iterative clinical report writing as a multi-agent reinforcement learning (MARL) system~\cite{littman1994markov,busoniu2008marl} directly operationalizes this organizational structure, allowing us to study both its safety benefits and the strategic pathologies (blind-spot exploitation, auditor complacency, and cyclic best-response dynamics) that emerge when autonomous agents co-adapt under asymmetric information.
+
+\subsection{Summary of Contributions}
+
+This work makes five concrete technical and empirical contributions grounded in a reproducible, read-only synthesis of Workshops~1 through~6:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Five-Agent Clinical Editorial Architecture:} We formulate iterative clinical report composition as a finite-horizon, partially observable Markov game with a permutation-equivariant Double and Dueling DQN writer~\cite{van2016double,wang2016dueling}, three channel-specialized on-policy REINFORCE editors with learned baselines~\cite{williams1992reinforce}, and a Double and Dueling DQN release evaluator. The writer never observes ground-truth defect labels and learns quality strictly through editor flags and evaluator outcomes.
+  \item \textbf{Leakage-Free Cross-Workshop Integration:} We integrate frozen assets from Workshops~1--6 without modifying any prior deliverable: W1 TF-IDF+SVD, character trigram LM, and classical heuristics; W2 \texttt{CharTransformer} clinical character LM~\cite{vaswani2017attention}; W3 \texttt{ReplayBuffer} and Double+Dueling DQN; W4 \texttt{SeqTextAutoencoder}~\cite{kingma2014vae}; W5 synthetic text generation and GAN-style alternating co-training~\cite{goodfellow2020gan}; and W6 MTSamples clinical preprocessing, 89-character medical vocabulary, statistical $\log_{10}$ dose plausibility, and patient-safety reward weighting.
+  \item \textbf{Statistically Rigorous Multi-Seed Evaluation and Honest Attribution:} Across 600 held-out test cases and three seeds (42, 43, 44), paired bootstrap analysis confirms significant gains over both heuristic (\texttt{no\_rl}) and classical linear (\texttt{no\_deep}) baselines while transparently reporting negative and mixed findings: adversarial editor co-training does not significantly outperform warm-up-frozen editors in distribution, and classical threshold editors and rule evaluators match their RL counterparts.
+  \item \textbf{Empirical Game Theory and Stress Testing:} We construct the $4 \times 4$ writer-versus-editors empirical meta-game, prove the absence of pure Nash equilibria, compute the unique mixed-strategy Nash equilibrium~\cite{nash1950equilibrium} and its $0.111$ Price-of-Anarchy welfare gap, and quantify scalability ($N_e \in \{1,2,3\}$, $N_w \in \{1,2,4\}$), adversarial/subtle robustness, and zero-shot specialty generalization.
+  \item \textbf{Clinical Validation and EHR Deployment Blueprint:} Connecting multi-agent failure logs with Workshop~6 calibration, hidden-stratification, interpretability, vocabulary-shift, and PHI audits, we specify a standards-based HL7 FHIR / SMART on FHIR~\cite{mandel2016fhir} integration pipeline with human-in-the-loop sign-off and FDA SaMD drift governance~\cite{benjamens2020state,collins2024tripodai}.
+\end{enumerate}
+
+\subsection{Related Work}
+
+\subsubsection{Multi-Agent Reinforcement Learning and Game Theory}
+
+Littman~\cite{littman1994markov} introduced Markov games as the formal generalization of Markov Decision Processes to multiple interacting decision makers, establishing the foundation for modern MARL. Comprehensive surveys by Busoniu et al.~\cite{busoniu2008marl} and da Silva and Costa~\cite{dasilva2019transfer} highlight the core challenge of simultaneous multi-agent learning: from any individual agent's perspective, the environment becomes non-stationary as other agents update their policies. In mixed cooperative-competitive domains, Lowe et al.~\cite{lowe2017maddpg} proposed centralized training with decentralized execution (MADDPG), while Foerster et al.~\cite{foerster2018coma} addressed multi-agent credit assignment via counterfactual baselines (COMA). Unlike fully cooperative benchmarks where agents share an identical team reward, our editorial room exhibits structural incentive misalignment between writer informativeness and auditor safety. Analyzing such mixed-motive interactions requires normal-form game theory~\cite{nash1950equilibrium}: empirical game-theoretic analysis evaluates learned and heuristic policies in a meta-game bimatrix to detect pure or mixed Nash equilibria, Pareto dominance, and welfare losses relative to centralized coordination.
+
+\subsubsection{Deep Reinforcement Learning and Adversarial Text Generation}
+
+Value-based deep RL matured through DQN~\cite{mnih2015dqn}, Double DQN to curb action-value overestimation~\cite{van2016double}, and Dueling network architectures separating state value from action advantage~\cite{wang2016dueling}; Fran\c{c}ois-Lavet et al.~\cite{francoislavet2018drl} provide a unified synthesis of these stabilizers. Policy-gradient methods trace back to Williams' REINFORCE estimator~\cite{williams1992reinforce}, where subtracting a state-dependent value baseline reduces gradient variance without introducing bias. In text generation, combining adversarial discriminators~\cite{goodfellow2020gan,gulrajani2017wgangp} with discrete sequence decisions motivated SeqGAN~\cite{yu2017seqgan}, which treats a generator as an RL policy guided by discriminator rewards. However, as Workshop~5 demonstrated on character-level text and as Eisenstein et al.~\cite{eisenstein2023reward} documented for reward-model ensembles, purely adversarial or proxy-reward optimization can suffer from mode collapse, non-stationary drift, and reward hacking. Our design deliberately tests whether GAN-style alternating editor updates improve upon static pre-warmed discriminators (\texttt{full} vs.\ \texttt{no\_adversarial}).
+
+\subsubsection{Clinical Natural Language Processing, Calibration, and AI Safety}
+
+Domain-specific pretraining and representation learning have transformed clinical NLP, from ULMFiT transfer schedules~\cite{howard2018ulmfit} and BioBERT~\cite{lee2020biobert} to ClinicalBERT~\cite{alsentzer2019clinicalbert}, PubMedBERT~\cite{gu2021pubmedbert}, and continual domain adaptation~\cite{gururangan2020dont}, building on large clinical benchmarks such as MIMIC-III~\cite{johnson2016mimic} and the 2018 n2c2 medication and adverse-drug-event extraction task~\cite{henry2020n2c2}. Weng et al.~\cite{weng2017medical} specifically demonstrated machine-learning subdomain classification on clinical notes, including MTSamples. Yet clinical deployment demands far more than aggregate accuracy. Modern neural networks are frequently miscalibrated~\cite{guo2017calibration,vancalster2019calibration}, requiring Decision Curve Analysis~\cite{vickers2006decision}, leakage-free hyperparameter optimization~\cite{akiba2019optuna}, and long-tail logit adjustment~\cite{menon2021longtail} to establish clinical utility across imbalanced departments. Oakden-Rayner et al.~\cite{oakden2020hidden} showed that hidden stratification conceals severe failures in minority clinical subgroups, echoing broader fairness analyses in healthcare algorithms~\cite{rajkomar2018ensuring,obermeyer2019dissecting}. Finlayson et al.~\cite{finlayson2021clinician} documented how dataset shift erodes clinical AI safety over time, while Ghassemi et al.~\cite{ghassemi2021false} cautioned that post-hoc explainability methods such as Integrated Gradients~\cite{sundararajan2017axiomatic} and Attention Rollout~\cite{abnar2020quantifying} cannot replace rigorous validation and oversight. Consequently, regulatory and reporting frameworks including TRIPOD+AI~\cite{collins2024tripodai}, CONSORT-AI~\cite{liu2020reporting}, and FDA SaMD oversight~\cite{benjamens2020state} mandate subgroup audits, calibration metrics, transparent failure reporting, and interoperable EHR integration such as SMART on FHIR~\cite{mandel2016fhir}.
+
+% ============================================================================
+% SECTION 2: BACKGROUND
+% ============================================================================
+\section{Background}
+\label{ch:background}
+
+\subsection{Clinical Documentation Domain and the MTSamples Corpus}
+
+Clinical transcriptions record encounters across medical and surgical specialties in semi-structured narrative prose. Unlike general web corpora, clinical text exhibits high rates of domain abbreviations (\texttt{b.i.d.}, \texttt{t.i.d.}, \texttt{IM}, \texttt{LV}, \texttt{CV}), numeric physiological measurements (\texttt{mmHg}, \texttt{cm}, \texttt{\%}), and medication regimens pairing drug names with mass or volume units (\texttt{mg}, \texttt{mcg}, \texttt{mL}, \texttt{units}). Small character-level perturbations carry vastly different clinical risks: a single transposed letter in a prose word (\texttt{paetllar} for \texttt{patellar}) is easily corrected by a human reader, whereas deleting a decimal point (\texttt{4.7 cm} $\to$ \texttt{47 cm}) or swapping \texttt{mg} for \texttt{mcg} alters a drug dose by a factor of $10$ to $1{,}000$.
+
+MTSamples is a publicly available, de-identified collection of clinical transcription samples organized by medical specialty. Workshop~6 audited the raw MTSamples corpus and established three empirical properties that directly shape our experimental design:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Cross-posted duplicate documents:} Many transcriptions appear under multiple specialty labels; deduplicating by SHA-256 hash of normalized text is mandatory to prevent exact document leakage across splits.
+  \item \textbf{Severe specialty imbalance:} Five high-volume specialties (\emph{Surgery}, \emph{Consult - History and Phy.}, \emph{Radiology}, \emph{Cardiovascular / Pulmonary}, and \emph{Orthopedic}) dominate the corpus, while remaining specialties form a long tail. Even within the Top-5, \emph{Surgery} contains $14\times$ more documents than \emph{Orthopedic}.
+  \item \textbf{Header leakage and vocabulary shift:} Raw notes include uppercase section headers (e.g., \texttt{OPERATIVE PROCEDURE:}) that trivially reveal specialty labels, and their character distribution requires digits \texttt{0--9} and clinical symbols (\texttt{/}, \texttt{\%}, \texttt{<}, \texttt{>}, \texttt{+}, \texttt{=}) absent from literary corpora such as Shakespeare (Workshop~1).
+\end{enumerate}
+
+\subsection{Multi-Agent Reinforcement Learning Foundations}
+
+A finite-horizon, partially observable Markov game~\cite{littman1994markov} is defined by the tuple
+\begin{equation}
+  \mathcal{G} = \big(\mathcal{N},\; \mathcal{S},\; \{\mathcal{A}_i\}_{i \in \mathcal{N}},\; \{\mathcal{O}_i\}_{i \in \mathcal{N}},\; \mathcal{T},\; \{R_i\}_{i \in \mathcal{N}},\; \{\gamma_i\}_{i \in \mathcal{N}}\big),
+\end{equation}
+where $\mathcal{N}$ is the finite set of agents, $\mathcal{S}$ is the global state space (including hidden ground-truth defect labels in our setting), $\mathcal{A}_i$ and $\mathcal{O}_i$ are agent $i$'s action and observation spaces, $\mathcal{T}(s' \mid s, \mathbf{a})$ is the state transition kernel, $R_i(s, \mathbf{a})$ is agent $i$'s reward function, and $\gamma_i \in [0,1)$ is its discount factor. Each agent $i$ seeks a policy $\pi_i(a_i \mid o_i)$ maximizing expected discounted return $J_i(\pi_i, \pi_{-i}) = \mathbb{E}_{\pi}[\sum_{t} \gamma_i^t R_i(s_t, \mathbf{a}_t)]$, where $\pi_{-i}$ denotes the joint policy of all other agents.
+
+\subsubsection{Double and Dueling Deep Q-Networks}
+
+For discrete sequential control (our writer and evaluator agents), Deep Q-Learning approximates the optimal action-value function $Q^*(o, a)$ with parameters $\theta$~\cite{mnih2015dqn}. Standard Q-learning targets suffer from maximization bias; Double DQN~\cite{van2016double} decouples action selection (using online weights $\theta$) from action evaluation (using slowly tracked target weights $\theta^-$):
+\begin{equation}
+  y^{\text{DDQN}}_t = r_t + \gamma (1 - d_t)\, Q_{\theta^-}\!\Big(o_{t+1},\; \arg\max_{a'} Q_\theta(o_{t+1}, a')\Big),
+\end{equation}
+updated via Huber (\texttt{smooth\_l1}) loss on minibatches drawn from an experience replay buffer and Polyak averaging $\theta^- \leftarrow (1-\tau)\theta^- + \tau\theta$. Dueling architectures~\cite{wang2016dueling} further decompose $Q_\theta(o, a)$ into a scalar state-value stream $V_\theta(o)$ and a zero-mean advantage stream $A_\theta(o, a)$:
+\begin{equation}
+  Q_\theta(o, a) = V_\theta(o) + A_\theta(o, a) - \frac{1}{|\mathcal{A}|}\sum_{a' \in \mathcal{A}} A_\theta(o, a'),
+\end{equation}
+improving value estimation when many candidate actions yield similar returns.
+
+\subsubsection{On-Policy REINFORCE with Learned Value Baseline}
+
+Our editor agents make single-step binary decisions (\texttt{flag} vs.\ \texttt{pass}) on every newly written sentence, forming a non-stationary contextual bandit whose input distribution shifts as the writer learns. Using off-policy replay would train editors on stale writer mistakes; instead, editors learn strictly on-policy via REINFORCE~\cite{williams1992reinforce} augmented with a learned state-value baseline $V_\phi(o)$ and Shannon entropy bonus $H(\pi_\theta(\cdot \mid o))$:
+\begin{equation}
+  \nabla_\theta J(\theta) = \mathbb{E}_{o, a \sim \pi_\theta}\!\left[\big(r - V_\phi(o)\big)\nabla_\theta \log \pi_\theta(a \mid o) + \beta \nabla_\theta H(\pi_\theta(\cdot \mid o))\right].
+\end{equation}
+Subtracting $V_\phi(o)$ leaves the policy gradient unbiased while sharply reducing variance, which is essential to prevent Bernoulli editors from collapsing to ``never flag'' when defects become rare.
+
+\subsubsection{Variance Reduction in On-Policy Editor Gradients}
+For any state-dependent baseline $V_\phi(o)$ independent of the sampled binary flag action $a \in \{0,1\}$, the baseline term contributes zero bias to the policy gradient because
+\begin{equation}
+  \mathbb{E}_{a \sim \pi_\theta(\cdot \mid o)}\!\big[V_\phi(o)\nabla_\theta \log \pi_\theta(a \mid o)\big]
+  = V_\phi(o) \sum_{a \in \{0,1\}} \pi_\theta(a \mid o)\frac{\nabla_\theta \pi_\theta(a \mid o)}{\pi_\theta(a \mid o)}
+  = V_\phi(o) \nabla_\theta \underbrace{\sum_{a \in \{0,1\}} \pi_\theta(a \mid o)}_{=1} = 0.
+\end{equation}
+In our editorial environment, once the writer avoids a defect class, $99\%$ of sentences reviewed by the corresponding editor yield $r_e = +0.1$ (TN) when passed and $-0.5$ (FP) when flagged. Without $V_\phi(o)$, the uncentered gradient on TN transitions pushes $\pi_\theta(a=0 \mid o) \to 1$ indiscriminately, collapsing recall. Centering returns by $r_e - V_\phi(o)$ zeroes out routine TN updates while concentrating gradient magnitude on surprising TP ($+1.0$) and FN ($-1.0 / -2.0$) events. Adding the Bernoulli entropy bonus $H(\pi_\theta(\cdot \mid o)) = -p\log p - (1-p)\log(1-p)$ weighted by $\beta=0.01$ further prevents premature logit saturation during co-training.
+
+\subsection{Game-Theoretic Equilibrium Concepts}
+
+When evaluating fixed or learned strategies in a two-party strategic abstraction (writer strategy set $\mathcal{U}$ vs.\ editor-board strategy set $\mathcal{V}$), the interaction defines a normal-form bimatrix game $(A, B) \in \mathbb{R}^{|\mathcal{U}| \times |\mathcal{V}|} \times \mathbb{R}^{|\mathcal{U}| \times |\mathcal{V}|}$, where $A_{ij}$ is the writer's expected payoff and $B_{ij}$ is the editor board's expected payoff under profile $(i, j)$, accompanied by a social welfare matrix $W_{ij}$ (\texttt{system\_score}).
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Best Response and Pure Nash Equilibrium:} Strategy $i^\star$ is a best response to $j$ if $A_{i^\star j} = \max_i A_{ij}$; symmetrically $j^\star$ is a best response to $i$ if $B_{i j^\star} = \max_j B_{ij}$. A pair $(i^\star, j^\star)$ is a pure Nash equilibrium if each is a best response to the other.
+  \item \textbf{Mixed-Strategy Nash Equilibrium:} By Nash's theorem~\cite{nash1950equilibrium}, every finite bimatrix game admits at least one mixed-strategy equilibrium $(p^\star, q^\star) \in \Delta(\mathcal{U}) \times \Delta(\mathcal{V})$ satisfying $(p^\star)^\top A q^\star \ge e_i^\top A q^\star$ for all $i \in \mathcal{U}$ and $(p^\star)^\top B q^\star \ge (p^\star)^\top B e_j$ for all $j \in \mathcal{V}$. On non-degenerate small bimatrices, all mixed equilibria can be enumerated exactly via support enumeration solving linear indifference systems.
+  \item \textbf{Pareto Optimality and Welfare Gap:} A cell $(i, j)$ lies on the Pareto front if no cell $(k, m)$ achieves $A_{km} \ge A_{ij}$ and $B_{km} \ge B_{ij}$ with at least one strict inequality. Comparing optimal social welfare $W_{\max} = \max_{i,j} W_{ij}$ against expected welfare at the worst Nash equilibrium $W(p^\star, q^\star) = (p^\star)^\top W q^\star$ yields the additive welfare gap $\Delta W = W_{\max} - W(p^\star, q^\star)$, measuring the efficiency loss of decentralized self-interested play.
+\end{itemize}
+
+% ============================================================================
+% SECTION 3: SYSTEM DESIGN
+% ============================================================================
+\section{System Design}
+\label{ch:design}
+
+\subsection{Multi-Agent Problem Formulation}
+
+Each episode of \texttt{EditorialEnv} (\texttt{src/environment/editorial\_env.py}) assigns each writer $w \in \{0, \dots, N_w - 1\}$ an independent clinical case document $d_w$ sampled from the active split's eligible documents (those with at least $L + 2 = 6$ real sentences). A report consists of $L = 4$ ordered slots. For each slot $t \in \{0,1,2,3\}$, the environment draws $K = 6$ candidate sentences with hidden defect labels $y_{t,k} \in \{\text{clean}, \text{fluency}, \text{coherence}, \text{factuality}\}$:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item One authentic sentence from the target case document $d_w$ (sampled at evenly spaced positions along the document; label \texttt{clean}).
+  \item Up to one candidate per defect type, included independently with probability $p_{\text{def}} = (0.8, 0.8, 0.8)$ (or $(1.0, 1.0, 1.0)$ in defect-heavy robustness tests). Defective candidates are drawn with informativeness-biased softmax weights $w_j \propto \exp(2.0 \cdot \text{info}(j))$, ensuring that defective candidates are attractive to a naive utility maximizer. Fluency defects come from \texttt{lm} or \texttt{typo} pools (or \texttt{typo\_subtle}); coherence defects are authentic \texttt{real} sentences drawn from a different specialty; factuality defects come from the \texttt{dose} (or \texttt{dose\_subtle}) pool of the same specialty.
+  \item Remaining slots up to $K = 6$ are filled with authentic \texttt{real} sentences from other documents of the same specialty (label \texttt{clean}), and the six candidates are randomly permuted.
+\end{itemize}
+
+The remaining unused sentences of case document $d_w$ form the case centroids in each representation space (unit-normalized mean of W4 latent vectors, unit-normalized mean of W1 SVD vectors, and unit-normalized mean of five-class specialty probability vectors).
+
+\subsection{Episode Protocol}
+
+Algorithm~\ref{alg:master_episode} details the exact synchronized multi-agent execution loop implemented in \texttt{src/environment/rollout.py::run\_episode}. In Round~1, every writer fills all four slots. In Rounds~2 and~3, a writer rewrites only slots that carry at least one active editor flag (\texttt{slots\_to\_write}). All newly written sentences across open drafts are batched and reviewed by every active editor; flags are stored both as current slot flags and in persistent \texttt{flag\_history} so the writer remembers rejected candidates across rounds. Finally, the evaluator inspects each open draft and selects \texttt{accept} (action~0) or \texttt{revise/reject} (action~1).
+
+\begin{algorithm}[htbp]
+\caption{Multi-Agent Editorial Room Episode (\texttt{src/environment/rollout.py})}
+\label{alg:master_episode}
+\begin{algorithmic}[1]
+\Require $\texttt{EditorialEnv}$, writers $\{W_0,\dots,W_{N_w-1}\}$, editors $\{E_e\}_{e \in \mathcal{E}}$, evaluator $V$, $\epsilon$, \texttt{explore\_editors}, \texttt{learn}.
+\State Reset environment: sample $N_w$ cases, build $L \times K$ pools, set $r \gets 1$.
+\While{any draft $d_w$ is open}
+  \For{each writer $w$ with open draft $d_w$}
+    \State $\mathcal{T}_w \gets \{0,\dots,L-1\}$ if $r=1$ else $\{t : \sum_e f_{t,e} > 0\}$.
+    \For{each slot $t \in \mathcal{T}_w$}
+      \State $o_{w,t} \gets \texttt{writer\_obs}(w, t)$; $a_{w,t} \gets W_w.\texttt{act}(o_{w,t}, \epsilon)$; place candidate, mark \texttt{changed}, reset slot flags.
+    \EndFor
+  \EndFor
+  \State $\mathcal{I} \gets \{(w,t) : d_w.\text{open} \land d_w.\text{changed}[t]\}$.
+  \For{each active editor $e \in \mathcal{E}$}
+    \State $O_e \gets \texttt{editor\_obs}(e, \mathcal{I})$; $(F_e, P_e) \gets E_e.\texttt{act}(O_e, \texttt{explore\_editors})$.
+    \State $R_e \gets \texttt{editor\_rewards}(e, \mathcal{I}, F_e)$; if \texttt{learn}, store $(O_e, F_e, R_e)$ in $E_e$'s on-policy batch.
+    \State Update draft flags $F_e$, probabilities $P_e$, and persistent \texttt{flag\_history}.
+  \EndFor
+  \For{each open draft $d_w$}
+    \State $o_{v,w} \gets \texttt{evaluator\_obs}(w)$; $a_{v,w} \gets V.\texttt{act}(o_{v,w}, \epsilon)$; $(r_{v,w}, \text{done}_w) \gets \texttt{evaluator\_step}(w, a_{v,w})$.
+    \State If \texttt{learn}, push evaluator transition to replay buffer.
+    \State If $\text{done}_w$, assign terminal writer bonus $B_w = +1.0$ if accepted else $-1.0$.
+  \EndFor
+  \For{each writer $w$ and its round-$r$ pick chain $\{(o_{w,t_i}, a_{w,t_i}, t_i)\}_{i=1}^{m}$}
+    \State $r_{w,i} \gets \text{info}(t_i) - 1.0\sum_e f_{t_i,e} - 0.05\,\mathbb{I}[r>1] + B_w / m$.
+    \State If \texttt{learn}, push chain transitions $(o_{w,t_i}, a_{w,t_i}, r_{w,i}, o_{\text{next}}, \text{last}_i)$ to $W_w$'s replay buffer.
+  \EndFor
+  \State $r \gets r + 1$; clear \texttt{changed} masks.
+\EndWhile
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Observation, Action, and Reward Specification}
+
+All perception feature blocks are standardized to zero mean and unit variance using training-bank statistics exclusively (\texttt{normalization.json}). Table~\ref{tab:master_agents} documents the exact observation dimensions, channel contents, and action spaces for all five agents under both \texttt{full} (\texttt{use\_deep=True}) and \texttt{no\_deep} (\texttt{use\_deep=False}).
+
+\begin{table}[htbp]
+\centering
+\caption{Observation spaces, action spaces, and learning algorithms for all five agents in \texttt{full} (and \texttt{no\_deep} in parentheses).}
+\label{tab:master_agents}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.4cm}>{\raggedright\arraybackslash}p{1.8cm}>{\raggedright\arraybackslash}p{7.4cm}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.4cm}@{}}
+\toprule
+\textbf{Agent} & \textbf{Obs Dim} & \textbf{Feature Composition} & \textbf{Action Space} & \textbf{Learner} \\
+\midrule
+Writer & 357 (309) & $K=6$ candidates $\times$ 58 (50) features [32D W4 AE latent (or 32D W1 SVD), 8D (2D) fluency, 10D hand/dose/info, 5D (3D) case/prev/specialty similarities, 3D flag history] + 9D context [6D specialty one-hot, slot frac, round frac, is\_revision] & $\{0,\dots,5\}$ (candidate index) & Double + Dueling DQN \\
+\addlinespace
+Fluency Editor & 12 (6) & 6D deep fluency (W2 LM NLL mean, max, std, q90, share $>3$ nats; W4 AE recon CE) + 2D classical fluency (W1 char-trigram NLL, word OOV rate) + 4D surface ratios (len\_norm, digit, upper, punct) & $\{0,1\}$ (pass / flag) & REINFORCE + baseline \\
+\addlinespace
+Coherence Editor & 48 (46) & 32D representation (W4 AE or W1 SVD) + 5D (3D) similarities (case \& prev-sentence cosine per space + specialty-profile cosine) + 5D W6 specialty probabilities + 6D target-specialty one-hot & $\{0,1\}$ (pass / flag) & REINFORCE + baseline \\
+\addlinespace
+Factuality Editor & 7 (7) & 6D dose/surface features (\texttt{has\_dose}, \texttt{n\_dose}, \texttt{dose\_max\_absz}, \texttt{dose\_unit\_unseen}, \texttt{dose\_support}, \texttt{digit\_ratio}) + 1D primary fluency NLL & $\{0,1\}$ (pass / flag) & REINFORCE + baseline \\
+\addlinespace
+Evaluator & 14 (14) & 4D flag shares (per-editor + any-flag) + 3D max flag probabilities + 3D workflow state (round frac, is\_last\_round, changed frac) + 4D draft aggregates (mean info, mean/min spec sim, mean fluency) & $\{0,1\}$ (accept / revise-or-reject) & Double + Dueling DQN \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsubsection{Exact Reward Equations}
+
+The writer's intrinsic clinical informativeness for sentence $s$ is
+\begin{equation}
+  \text{info}(s) = 0.4 \min\!\left(1, \frac{|\{w \in s : |w| \ge 7\}|}{8}\right) + 0.3\,\mathbb{I}[\text{has\_dose}(s)] + 0.3 \min\!\left(1, \frac{|s|}{110}\right) \in [0, 1].
+\end{equation}
+The writer receives per-slot reward $r_w(t, r) = \text{info}(s_t) - 1.0\sum_e f_{t,e} - 0.05\,\mathbb{I}[r>1] + B_w/m$, where $B_w \in \{+1.0, -1.0, 0.0\}$. Each editor $e \in \{\text{fluency}, \text{coherence}, \text{factuality}\}$ receives $+1.0$ for a true positive, $-0.5$ for a false positive, $+0.1$ for a true negative, and $c_{\text{FN},e} \in \{-1.0, -1.0, -2.0\}$ for a false negative, doubling the penalty for missed dosing errors. The evaluator receives $+1.0$ for accepting a clean draft, $-(0.5 n_{\text{flu}} + 0.5 n_{\text{coh}} + 1.5 n_{\text{fact}})$ for accepting a defective draft, $-0.05$ per revision round, $-1.0$ for rejecting a clean draft in Round~3, and $+0.3$ for rejecting a defective draft in Round~3. System-level social welfare is evaluated via
+\begin{equation}
+  \text{system\_score} = P(\text{clean} \land \text{accepted}) - P(\text{defective} \land \text{accepted}) - P(\text{factual defect} \land \text{accepted}).
+\end{equation}
+
+\begin{table}[htbp]
+\centering
+\caption{Complete reward function specification across all five agents (\texttt{EnvConfig} in \texttt{src/config.py}).}
+\label{tab:m_rewards}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.1cm}p{2.5cm}p{2.5cm}X@{}}
+\toprule
+\textbf{Agent} & \textbf{Event / Outcome} & \textbf{Value} & \textbf{Design Rationale} \\
+\midrule
+Writer & Clinical informativeness & $[0.0, 1.0]$ & Rewards long technical words ($0.4$), dosage presence ($0.3$), and length ($0.3$); creates temptation toward defective candidates. \\
+       & Editor flag penalty & $-1.0$ / flag & Applied per editor flag on the slot; writer's sole signal of sentence quality. \\
+       & Revision cost ($r>1$) & $-0.05$ & Encourages clean first-round drafts over multi-round trial-and-error. \\
+       & Terminal outcome $B_w$ & $+1.0 / -1.0$ & Split equally across round's written slots upon draft acceptance or rejection. \\
+\midrule
+Editors ($e \in \mathcal{E}$) & True Positive (TP) & $+1.0$ & Rewards catching a defect matching the editor's assigned criterion $e$. \\
+       & False Positive (FP) & $-0.5$ & Suppresses indiscriminate flagging of clean or cross-criterion sentences. \\
+       & True Negative (TN) & $+0.1$ & Provides small steady reward for passing clean text; induces prior-shift conservatism when defects vanish. \\
+       & False Negative (FN) & $-1.0, -1.0, -2.0$ & Doubled penalty ($-2.0$) for missed dosing errors (W6 patient safety). \\
+\midrule
+Evaluator & Clean accept & $+1.0$ & Rewards publishing defect-free clinical reports. \\
+       & Defective accept & $-(0.5, 0.5, 1.5)\cdot n_{\text{def}}$ & Triple penalty ($-1.5$) per published dosing defect relative to fluency/coherence ($-0.5$). \\
+       & Request revision ($r<3$) & $-0.05$ & Low marginal cost encourages targeted refinement when editors raise flags. \\
+       & Round-3 reject (clean / def.) & $-1.0 / +0.3$ & Penalizes discarding good drafts while rewarding containment of defective drafts. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsubsection{Incentive Threshold Analysis}
+Consider a writer choosing between a clean candidate with informativeness $\text{info}_c \approx 0.350$ and a defective dosing candidate with $\text{info}_d \approx 0.647$ ($\Delta\text{info} \approx +0.297$). If the factuality editor detects the dosing error with recall $p_{\text{rec}}$ and incurs false-positive rate $p_{\text{fp}} \approx 0$, the expected single-slot reward difference for picking the defective candidate over the clean one is $\Delta\mathbb{E}[r_w] \approx \Delta\text{info} - 1.0\cdot p_{\text{rec}}$ (ignoring downstream rejection penalties). Hence, any editor whose recall drops below $p_{\text{rec}} < \Delta\text{info} \approx 0.30$ ceases to deter a myopic writer even before accounting for evaluator acceptance. Because the coherence editor's recall averages $0.14$--$0.41$ across training while off-topic sentences sampled with $\text{info\_bias}=2.0$ carry high informativeness, this simple break-even condition directly predicts why the writer abandons dosing and fluency defects ($p_{\text{rec}} > 0.95$ early in training) yet continues to exploit coherence defects.
+
+\subsection{Neural Architectures and Heuristic Counterparts}
+
+All neural function approximators (\texttt{src/agents/networks.py}) use a shared two-layer SiLU MLP trunk with LayerNorm ($h=96$), collapsing to linear models when $h=0$ (\texttt{no\_deep}). To guarantee permutation equivariance over the $K=6$ shuffled candidates, the writer (\texttt{CandidateDuelingQNet}) embeds every candidate-context pair $[c_k, \text{ctx}] \in \mathbb{R}^{67}$ with the same trunk $\phi$, computes per-candidate advantages $A_k = w_a^\top \phi([c_k, \text{ctx}]) + b_a$ and pooled state value $V = w_v^\top (\frac{1}{K}\sum_j \phi([c_j, \text{ctx}])) + b_v$, and outputs $Q_k = V + A_k - \frac{1}{K}\sum_j A_j$. Because the mean pooling over $h_1,\dots,h_K$ is permutation-invariant and $\phi$ is applied identically to every candidate, any permutation $\sigma \in S_K$ of the candidate slots satisfies $Q(\sigma \cdot c, \text{ctx}) = \sigma \cdot Q(c, \text{ctx})$ identically. The evaluator uses a standard flat \texttt{DuelingQNet}, and each editor uses a \texttt{BernoulliPolicy} outputting flag logit $\ell_e(o_e)$ and state-value baseline $V_e(o_e)$.
+
+Table~\ref{tab:m_params} details the exact layer widths and trainable parameter counts across both \texttt{full} and \texttt{no\_deep}. The entire five-agent neural team comprises only $63{,}275$ parameters ($289$ in the linear \texttt{no\_deep} ablation), explaining why full 4,000-episode multi-agent co-training completes in under 2~minutes per seed on a laptop CPU once perception features are precomputed.
+
+\begin{table}[htbp]
+\centering
+\caption{Exact neural network layer dimensions and trainable parameter counts (\texttt{src/agents/networks.py}).}
+\label{tab:m_params}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccc@{}}
+\toprule
+\textbf{Agent} & \textbf{PyTorch Module} & \textbf{Layer Topology (\texttt{full})} & \textbf{Params (\texttt{full})} & \textbf{Params (\texttt{no\_deep})} \\
+\midrule
+Writer & \texttt{CandidateDuelingQNet} & $67 \to 96 \text{ (LN+SiLU)} \to 96 \text{ (SiLU)} \to (1\text{ adv}, 1\text{ val})$ & 16,226 & 120 \\
+Fluency Editor & \texttt{BernoulliPolicy} & $12 \to 96 \text{ (LN+SiLU)} \to 96 \text{ (SiLU)} \to (1\text{ logit}, 1\text{ val})$ & 10,946 & 14 \\
+Coherence Editor & \texttt{BernoulliPolicy} & $48 \to 96 \text{ (LN+SiLU)} \to 96 \text{ (SiLU)} \to (1\text{ logit}, 1\text{ val})$ & 14,402 & 94 \\
+Factuality Editor & \texttt{BernoulliPolicy} & $7 \to 96 \text{ (LN+SiLU)} \to 96 \text{ (SiLU)} \to (1\text{ logit}, 1\text{ val})$ & 10,466 & 16 \\
+Evaluator & \texttt{DuelingQNet} & $14 \to 96 \text{ (LN+SiLU)} \to 96 \text{ (SiLU)} \to (1\text{ val}, 2\text{ adv})$ & 11,235 & 45 \\
+\midrule
+\textbf{Total Team} & 5 active learning agents & Shared 2-layer SiLU trunk ($h=96$) vs.\ linear ($h=0$) & \textbf{63,275} & \textbf{289} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Plug-compatible Workshop~1 heuristic agents (\texttt{src/agents/heuristics.py}) enable role-wise attribution, the \texttt{no\_rl} benchmark, and the empirical meta-game: \texttt{RandomWriter}, \texttt{GreedyInfoWriter} (adversarial spammer), \texttt{FluentWriter}, \texttt{RuleSafeWriter} (training clean-percentile filter on OOV rate, specialty similarity, dose $|z|$, and unseen drug-unit), \texttt{ClassicalMLWriter} (privileged logistic regression trained on hidden clean labels), \texttt{ThresholdEditor} (best single-feature F1 threshold per criterion), \texttt{ConstantEditor} (lenient/strict), \texttt{RuleEvaluator}, and \texttt{AcceptAllEvaluator}.
+
+\subsection{Integration of Workshops 1 through 6}
+
+Table~\ref{tab:master_workshops} maps how every frozen workshop contributes code, models, or clinical domain knowledge read-only to \texttt{finalProject}.
+
+\begin{table}[htbp]
+\centering
+\caption{Read-only integration of Workshops 1--6 into \texttt{finalProject}.}
+\label{tab:master_workshops}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.2cm}>{\raggedright\arraybackslash}p{4.6cm}>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}p{7.6cm}@{}}
+\toprule
+\textbf{W\#} & \textbf{Frozen Asset} & \textbf{Target Module} & \textbf{Functional Contribution} \\
+\midrule
+\textbf{W1} & Grouped splits, n-gram LM, TF-IDF baselines & \texttt{classical.py}, \texttt{heuristics.py}, \texttt{prepare\_data.py} & 32D char 2--4 gram TF-IDF+SVD encoder, interpolated char-trigram LM + word OOV rate, 5-fold doc-grouped OOF TF-IDF specialty classifier, and all \texttt{no\_rl}/\texttt{no\_deep} heuristics. \\
+\textbf{W2} & \texttt{shared.models.} \texttt{CharTransformer} & \texttt{text\_models.py}, \texttt{pretrain.py} & Clinical char-LM ($d=96$, 4 heads, 2 layers, 2,000 steps) producing 5D per-sentence NLL fluency profiles and generating synthetic LM candidates. \\
+\textbf{W3} & \texttt{Workshop\_3/src/agent.py} & \texttt{learners.py}, \texttt{networks.py} & Directly imports \texttt{ReplayBuffer} and adapts Double+Dueling DQN (Huber loss, soft target updates, safe gradient clipping) to writer and evaluator. \\
+\textbf{W4} & \texttt{Workshop\_4/src/} \texttt{autoencoder.py} & \texttt{text\_models.py}, \texttt{pretrain.py} & Deterministic \texttt{SeqTextAutoencoder} ($z=32$, $d=64$, 2,000 steps) supplying shared 32D latent sentence states and reconstruction CE anomaly scores. \\
+\textbf{W5} & Synthetic generation \& GAN alternating updates & \texttt{pretrain.py}, \texttt{train.py}, \texttt{experiments.py} & Generates synthetic LM candidate banks and drives 1,500-episode discriminator warm-up plus alternating editor updates every $k=2$ episodes (\texttt{no\_adversarial} tests this). \\
+\textbf{W6} & MTSamples, 89-char vocab, dosing rules, Top-5 & \texttt{clinical.py}, \texttt{config.py}, \texttt{prepare\_data.py} & De-identified corpus, 89-char medical vocab (preserving \texttt{0,8,9} and clinical symbols), $\log_{10}$ \texttt{DosePlausibility}, $10\times$/unit-swap and $2\times$ corruptions, safety-weighted rewards, seen/unseen specialty splits. \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Theoretical Hypotheses on Emergent Dynamics}
+
+Prior to empirical evaluation, the reward geometry and perception asymmetries imply five testable hypotheses:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{H1 (Selective policing and blind-spot exploitation):} The writer will rapidly eliminate high-recall defect classes (dosing and fluency) while continuing to exploit whichever criterion has the weakest auditor signal (expected to be cross-specialty coherence).
+  \item \textbf{H2 (Uncovered-criterion collapse):} Removing an editor removes the writer's sole penalty on that criterion, causing the writer to flood uncovered high-informativeness defects and collapse clean acceptance.
+  \item \textbf{H3 (Editor complacency under prior shift):} As defects become rare under on-policy REINFORCE ($+0.1$ TN vs.\ $-0.5$ FP), rational Bayesian thresholding drives editor recall downward late in training.
+  \item \textbf{H4 (Cyclic best-response dynamics):} In the empirical writer-versus-editors meta-game, misaligned incentives may eliminate pure Nash equilibria, yielding a best-response cycle and a mixed equilibrium with positive welfare loss.
+  \item \textbf{H5 (Multi-writer stabilization):} Sharing one editorial board across $N_w \in \{2, 4\}$ concurrent writers increases per-episode review throughput, mitigating editor complacency and improving system score.
+\end{enumerate}
+
+% ============================================================================
+% SECTION 4: IMPLEMENTATION
+% ============================================================================
+\section{Implementation}
+\label{ch:implementation}
+
+\subsection{Data Preparation and Leakage-Free Splitting}
+
+Step~1 (\texttt{src/prepare\_data.py}) loads the checksummed Workshop~6 copy of \texttt{mtsamples.csv}, restricts to the 10 target specialties (5 seen, 5 unseen), normalizes whitespace and casing to compute 16-hex SHA-256 hashes, and drops cross-posted duplicate documents with seen specialties winning ties. The five seen specialties are then split 70/15/15 \emph{by whole document} (stratified by specialty, \texttt{SEED=42}), guaranteeing zero document overlap across splits. Sentence segmentation (\texttt{clinical.py::split\_sentences}) removes MTSamples export comma artifacts and strips uppercase section headers, retaining sentences between 25 and 124 characters with at least four words. Table~\ref{tab:splits} documents the resulting corpus counts from \texttt{data/processed/splits.json}.
+
+\begin{table}[htbp]
+\centering
+\caption{Leakage-free document-grouped corpus splits (\texttt{data/processed/splits.json}, \texttt{SEED=42}).}
+\label{tab:splits}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\textbf{Split} & \textbf{Documents} & \textbf{Real Sentences} & \textbf{Boilerplate Overlap w/ Train} & \textbf{Specialties Included} \\
+\midrule
+Train & 1,381 & 36,991 & --- & 5 seen (Surg 761, Cons 334, Rad 178, Card 55, Orth 53) \\
+Val & 296 & 7,732 & 6.88\% & 5 seen (Surg 163, Cons 72, Rad 38, Card 12, Orth 11) \\
+Test & 296 & 7,795 & 9.19\% & 5 seen (Surg 163, Cons 71, Rad 38, Card 12, Orth 12) \\
+Unseen & 182 & 4,560 & 5.31\% & 5 unseen (GenMed 91, Neuro 32, Urol 23, Gastro 20, ObGyn 16) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Perception Pretraining and Candidate Bank Construction}
+
+Step~2 (\texttt{src/pretrain.py}) trains all deep and classical perception models exclusively on the training split (35.25~minutes total on CPU; 6.00~minutes for \texttt{--stage features}).
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{W2 Clinical Character LM:} \texttt{CharTransformer} ($d_{\text{model}}=96$, 4 heads, 2 layers, dropout $0.1$, context length $128$, 89-character W6 vocabulary) trains for 2,000 steps (batch~32, AdamW~\cite{loshchilov2019adamw} $\text{lr}=10^{-3}$, weight decay $0.01$, warmup-cosine schedule). Training bits-per-character drops from $3.874$ (step~100) to $2.660$ (step~2,000), while validation bpc drops from $3.785$ to $2.523$. It generates 2,000 synthetic train continuations and 500 per held-out split at temperature $1.15$ from 14-character real prefixes.
+  \item \textbf{W4 Sentence Autoencoder:} \texttt{SeqTextAutoencoder} ($z_{\text{dim}}=32$, $\text{emb\_dim}=32$, $d_{\text{model}}=64$, sequence length $128$, deterministic) trains for 2,000 steps (batch~64, AdamW $\text{lr}=2\times 10^{-3}$), reducing training cross-entropy from $2.881$ to $2.125$~nats and validation cross-entropy from $2.935$ to $2.125$~nats.
+  \item \textbf{W1 Classical Models and W6 Dose Checker:} \texttt{ClassicalEncoder} fits char 2--4 gram TF-IDF (max 60,000 features, \texttt{min\_df=3}, sublinear TF) followed by 32-component TruncatedSVD; \texttt{CharNGramLM} fits an interpolated character trigram model ($\lambda=(0.6,0.3,0.1)$) and word vocabulary ($\text{freq} \ge 2$); \texttt{SpecialtyClassifier} fits word 1--2 gram TF-IDF + LogisticRegression ($C=4.0$) and generates 5-fold document-grouped out-of-fold probabilities on training entries; \texttt{DosePlausibility} indexes $\log_{10}$ dosage distributions per $(\text{prev\_word}, \text{unit})$ and unit backoff.
+\end{itemize}
+
+\begin{algorithm}[htbp]
+\caption{Perception Pretraining and Candidate Bank Construction (\texttt{src/pretrain.py})}
+\label{alg:m_pretrain}
+\begin{algorithmic}[1]
+\Require Deduplicated split sentences (\texttt{train}, \texttt{val}, \texttt{test}, \texttt{unseen}), W6 89-char vocab, \texttt{SEED=42}.
+\State Train W2 \texttt{CharTransformer} char-LM on \texttt{train} text stream for 2,000 steps (AdamW, warmup-cosine); checkpoint \texttt{perception\_lm.pt}.
+\State Train W4 deterministic \texttt{SeqTextAutoencoder} ($z=32$) on \texttt{train} sentences for 2,000 steps; checkpoint \texttt{perception\_ae.pt}.
+\For{each split $s \in \{\text{train}, \text{val}, \text{test}, \text{unseen}\}$}
+  \State Generate $n_{\text{syn}}(s)$ LM continuations ($T=1.15$, 14-char prefixes) and $n_{\text{syn}}(s)$ typo corruptions (8\% char noise).
+  \State Generate $10\times$ / unit-swap dosing corruptions for every sentence matching \texttt{DOSE\_PATTERN}.
+  \If{$s \neq \text{train}$} also generate subtle corruptions (\texttt{typo\_subtle} 3\%, \texttt{dose\_subtle} $2\times / 0.5\times$). \EndIf
+\EndFor
+\State Fit W1 \texttt{ClassicalEncoder} (char 2--4 gram TF-IDF+SVD 32D), \texttt{CharNGramLM}, and W6 \texttt{DosePlausibility} on \texttt{train} real sentences only.
+\State Fit W1 \texttt{SpecialtyClassifier} (word 1--2 gram TF-IDF+LR); compute 5-fold doc-grouped OOF probabilities on \texttt{train} and full-model probabilities on held-out splits.
+\State Compute all 6 feature blocks per candidate, fit standardization $(\mu, \sigma)$ on \texttt{train} only, and persist compressed banks (\texttt{*.parquet}, \texttt{*\_features.npz}, \texttt{normalization.json}).
+\end{algorithmic}
+\end{algorithm}
+
+Table~\ref{tab:m_pretrain_hist} records the pretraining convergence checkpoints of both deep perception models (\texttt{pretrain\_summary.json}), confirming steady, leak-free generalization with validation bpc ($2.523$) tracking training bpc ($2.660$) and validation autoencoder cross-entropy ($2.125$) matching training ($2.125$).
+
+\begin{table}[htbp]
+\centering
+\caption{Perception backbone pretraining convergence trajectories (\texttt{reports/pretrain\_summary.json}, 2,000 steps on TRAIN).}
+\label{tab:m_pretrain_hist}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}rcccc@{}}
+\toprule
+\textbf{Step} & \textbf{W2 LM Train (bpc)} & \textbf{W2 LM Val (bpc)} & \textbf{W4 AE Train (CE nats)} & \textbf{W4 AE Val (CE nats)} \\
+\midrule
+100  & 3.874 & 3.785 & 2.881 & 2.935 \\
+500  & 3.300 & 3.209 & 2.673 & 2.737 \\
+1000 & 2.922 & 2.721 & 2.500 & 2.542 \\
+1500 & 2.695 & 2.538 & 2.217 & 2.228 \\
+1900 & 2.732 & 2.451 & 2.149 & 2.131 \\
+2000 & 2.660 & 2.523 & 2.125 & 2.125 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:master_bank} reports the complete candidate bank sizes and key feature means across all four splits (\texttt{reports/pretrain\_summary.json}).
+
+\begin{table}[htbp]
+\centering
+\caption{Precomputed candidate bank sizes and perception statistics across all four splits (\texttt{pretrain\_summary.json}).}
+\label{tab:master_bank}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llrrrr@{}}
+\toprule
+\textbf{Split} & \textbf{Source} & \textbf{Count} & \textbf{Mean Info} & \textbf{Mean LM NLL} & \textbf{Mean OOV Rate} \\
+\midrule
+Train & \texttt{real} / \texttt{lm} / \texttt{typo} / \texttt{dose} & 36,991 / 2,000 / 2,000 / 1,991 & 0.350 / 0.370 / 0.346 / 0.647 & 1.817 / 2.068 / 2.203 / 2.055 & 0.012 / 0.492 / 0.321 / 0.013 \\
+Val & \texttt{real} / \texttt{lm} / \texttt{typo} / \texttt{dose} & 7,732 / 500 / 500 / 404 & 0.355 / 0.375 / 0.360 / 0.662 & 1.823 / 2.091 / 2.198 / 2.025 & 0.027 / 0.496 / 0.347 / 0.029 \\
+    & \texttt{typo\_subtle} / \texttt{dose\_subtle} & 500 / 404 & 0.337 / 0.662 & 1.992 / 2.021 & 0.180 / 0.029 \\
+Test & \texttt{real} / \texttt{lm} / \texttt{typo} / \texttt{dose} & 7,795 / 500 / 500 / 464 & 0.354 / 0.369 / 0.349 / 0.645 & 1.818 / 2.053 / 2.202 / 2.081 & 0.027 / 0.491 / 0.320 / 0.031 \\
+     & \texttt{typo\_subtle} / \texttt{dose\_subtle} & 500 / 464 & 0.352 / 0.645 & 1.988 / 2.076 & 0.188 / 0.031 \\
+Unseen & \texttt{real} / \texttt{lm} / \texttt{typo} / \texttt{dose} & 4,560 / 500 / 500 / 232 & 0.314 / 0.364 / 0.312 / 0.582 & 1.944 / 2.118 / 2.339 / 2.312 & 0.031 / 0.494 / 0.324 / 0.047 \\
+       & \texttt{typo\_subtle} / \texttt{dose\_subtle} & 500 / 232 & 0.309 / 0.581 & 2.109 / 2.293 & 0.193 / 0.047 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Table~\ref{tab:m_bank_examples} presents verbatim candidate sentences from the held-out \texttt{test} bank (\texttt{reports/pretrain\_summary.json}) across all six source categories, illustrating the qualitative contrast between fluent clinical prose, character-LM hallucinations, typographical noise, and realistic dosage/unit corruptions.
+
+\begin{table}[htbp]
+\centering
+\caption{Verbatim candidate sentence examples from the held-out TEST bank (\texttt{reports/pretrain\_summary.json}).}
+\label{tab:m_bank_examples}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.0cm}p{1.8cm}X@{}}
+\toprule
+\textbf{Source} & \textbf{Hidden Label} & \textbf{Verbatim Candidate Sentence (TEST Bank)} \\
+\midrule
+\texttt{real} & Clean (or Coh.) & \textit{``Multiple views of the heart and great vessels reveal normal intracardiac and great vessel relationships.''} \\
+\texttt{lm} & Fluency & \textit{``Good hemostasion contactum sclanns the lertine of the mutiated of the are 6-year-3\% S60.6 Rostole knaclitory.''} \\
+\texttt{typo} (8\%) & Fluency & \textit{``The patient was alert and ooriented x3 wwith nonfocal newologica exam.''} \\
+\texttt{typo\_subtle} (3\%) & Fluency & \textit{``Doppler reveals moderate mitral regurgitation and moderate-to-severe aorrtic regurgitation.''} \\
+\texttt{dose} ($10\times$/unit) & Factuality & \textit{``Methargen 0.2 mg was given IM and Pitocin 400 units and a 1000 was also started at the time of the procedure.''} \\
+\texttt{dose\_subtle} ($2\times$) & Factuality & \textit{``We then measured with calipers so that it was positioned 18 mm posterior to the limbus.''} \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:m_feat_blocks} catalogs all six precomputed perception feature blocks persisted in \texttt{data/banks/*\_features.npz} (\texttt{src/environment/bank.py}), specifying their exact dimensionalities, constituent signals, and training-only fitting provenance.
+
+\begin{table}[htbp]
+\centering
+\caption{Complete specification of the six precomputed perception feature blocks (\texttt{src/environment/bank.py}).}
+\label{tab:m_feat_blocks}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.2cm}p{1.1cm}p{2.2cm}X@{}}
+\toprule
+\textbf{Block Name} & \textbf{Dim} & \textbf{Workshop Source} & \textbf{Exact Features \& Normalization} \\
+\midrule
+\texttt{rep\_deep} & 32 & W4 \texttt{SeqTextAE} & Deterministic bottleneck vector $\mu \in \mathbb{R}^{32}$; standardized on TRAIN and $L_2$-normalized for case/prev cosine similarity. \\
+\texttt{rep\_classical} & 32 & W1 TF-IDF+SVD & Char 2--4 gram TF-IDF (60k features) compressed via 32D TruncatedSVD; sole representation in \texttt{no\_deep}. \\
+\texttt{flu\_deep} & 6 & W2 LM + W4 AE & Per-char NLL mean, max, std, 90th percentile, share $>3$ nats, plus W4 reconstruction CE. \\
+\texttt{flu\_classical} & 2 & W1 CharNGramLM & Interpolated character-trigram NLL ($\lambda=(0.6,0.3,0.1)$) and word out-of-vocabulary rate ($\text{freq}<2$). \\
+\texttt{hand} & 10 & W6 \texttt{clinical.py} & \texttt{len\_norm}, \texttt{digit\_ratio}, \texttt{upper\_ratio}, \texttt{punct\_ratio}, \texttt{has\_dose}, \texttt{n\_dose}, \texttt{dose\_max\_absz}, \texttt{dose\_unit\_unseen}, \texttt{dose\_support}, \texttt{info}. \\
+\texttt{spec\_prob} & 5 & W1/W6 Classifier & 5-class specialty probabilities (5-fold doc-grouped OOF on TRAIN; full model on held-out splits); $L_2$-normalized for \texttt{spec\_sim}. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Hyperparameters, Training Schedule, and Software Engineering}
+
+All hyperparameters are defined in immutable dataclasses (\texttt{src/config.py}) and archived as \texttt{reports/config\_full.json} and \texttt{reports/config\_quick.json}. Table~\ref{tab:hparams} lists the exact training and agent hyperparameters for both presets.
+
+\begin{table}[htbp]
+\centering
+\caption{Complete training and agent hyperparameters (\texttt{config\_full.json} vs.\ \texttt{config\_quick.json}).}
+\label{tab:hparams}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcc@{}}
+\toprule
+\textbf{Category} & \textbf{Parameter} & \textbf{\texttt{full} Preset} & \textbf{\texttt{quick} Preset} \\
+\midrule
+Environment & \texttt{report\_len} / \texttt{n\_candidates} / \texttt{max\_rounds} & 4 / 6 / 3 & 4 / 6 / 3 \\
+            & \texttt{defect\_prob} (flu, coh, fact) & (0.8, 0.8, 0.8) & (0.8, 0.8, 0.8) \\
+            & \texttt{flag\_penalty} / \texttt{revision\_cost} / \texttt{accept\_bonus} & 1.0 / 0.05 / 1.0 & 1.0 / 0.05 / 1.0 \\
+\midrule
+Agent Nets & \texttt{hidden\_dim} (\texttt{full} / \texttt{no\_deep}) & 96 / 0 & 96 / 0 \\
+           & Writer DQN: \texttt{lr} / $\gamma$ / $\tau$ / \texttt{batch} / \texttt{buffer} & $5\times 10^{-4}$ / 0.6 / 0.01 / 64 / 30,000 & same \\
+           & Evaluator DQN: \texttt{lr} / $\gamma$ / $\tau$ / \texttt{batch} / \texttt{buffer} & $5\times 10^{-4}$ / 0.8 / 0.01 / 64 / 20,000 & same \\
+           & Editor REINFORCE: \texttt{lr} / $\beta$ / \texttt{min\_batch} / \texttt{epochs} & $10^{-3}$ / 0.01 / 64 / 2 & $10^{-3}$ / 0.01 / 256 / 2 \\
+\midrule
+Schedule & \texttt{episodes} / \texttt{warmup\_editor\_steps} / \texttt{learning\_starts} & 4,000 / 1,500 / 200 & 300 / 50 / 50 \\
+         & $\epsilon$: \texttt{start} $\to$ \texttt{end} (\texttt{decay\_frac}) & 1.0 $\to$ 0.05 (0.5) & 1.0 $\to$ 0.05 (0.5) \\
+         & \texttt{writer\_updates} / \texttt{eval\_updates} / \texttt{editor\_every} & 2 / 1 / 2 & 2 / 1 / 2 \\
+         & \texttt{val\_every} / \texttt{test\_episodes} / \texttt{seeds} & 500 / 600 / (42,43,44) & 150 / 80 / (42,) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{algorithm}[htbp]
+\caption{Multi-Agent Alternating Co-Training Schedule (\texttt{src/train.py::train\_run})}
+\label{alg:m_train}
+\begin{algorithmic}[1]
+\Require \texttt{ExperimentConfig} \texttt{cfg}, training seed $s \in \{42, 43, 44\}$, \texttt{train}/\texttt{val} banks, device.
+\State Seed all RNGs (\texttt{seed\_everything($s$)}); instantiate \texttt{env} (train) and \texttt{val\_env} (val, seed $s+10{,}000$); build \texttt{Team}.
+\State \textbf{Editor Warm-Up:} Execute 1,500 episodes using \texttt{RandomWriter} and \texttt{RuleEvaluator} with \texttt{explore\_editors=True}; update editors on-policy after each episode.
+\If{\textbf{not} \texttt{cfg.train.adversarial\_editors}} freeze all editors (\texttt{e.learning = False}). \EndIf
+\State Initialize linear $\epsilon$-schedule ($1.0 \to 0.05$ over episodes $1\dots 2{,}000$) and $\text{best\_score} \gets -\infty$.
+\For{episode $ep = 1$ to $4{,}000$}
+  \State Run Algorithm~\ref{alg:master_episode} (\texttt{run\_episode}) with $\epsilon(ep)$, \texttt{explore\_editors=True}, \texttt{learn=True}.
+  \If{$ep \ge 200$}
+    \State Perform 2 Double-DQN updates per writer and 1 Double-DQN update on evaluator (batch 64, Huber loss, clip 1.0, Polyak $\tau=0.01$).
+  \EndIf
+  \If{$ep \bmod 2 = 0$}
+    \State For each active editor with $\ge 64$ pending reviews, run 2 REINFORCE+baseline epochs and clear buffer.
+  \EndIf
+  \If{$ep \bmod 50 = 0$} log windowed episode metrics and losses to \texttt{history.csv}. \EndIf
+  \If{$ep \bmod 500 = 0$}
+    \State Evaluate greedy team on \texttt{val\_env}; append to \texttt{val.csv}; if $\text{val\_score} > \text{best\_score}$, save checkpoints.
+  \EndIf
+\EndFor
+\State Write \texttt{run.json} provenance summary with best validation score, episode, wall-clock minutes, and full config.
+\end{algorithmic}
+\end{algorithm}
+
+All checkpoints are serialized as pure CPU state dictionaries loaded strictly with \texttt{weights\_only=True} alongside JSON metadata files (\texttt{.meta.json}). Seventeen automated unit tests (\texttt{pytest tests -q}) verify environment invariants, permutation equivariance, clinical dose-corruption rules, and game-theoretic equilibrium solvers. Table~\ref{tab:m_w1_fit} documents the exact Workshop~1 heuristic thresholds fitted on 1,500 training episodes (\texttt{baseline\_fit.json}) used across the baseline, ablation, and game-theoretic evaluations.
+
+\begin{table}[htbp]
+\centering
+\caption{Workshop~1 heuristic parameters fitted on 1,500 training episodes (\texttt{reports/baseline\_fit.json}).}
+\label{tab:m_w1_fit}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Baseline Component} & \textbf{Criterion / Feature} & \textbf{Feature Col} & \textbf{Direction / Sign} & \textbf{Fitted Threshold} & \textbf{Train F1 / Quantile} \\
+\midrule
+\texttt{ThresholdEditor} & Fluency (\texttt{oov\_rate}) & 7 & $+1.0$ ($>$) & $+1.1475$ & 0.910 (F1) \\
+\texttt{ThresholdEditor} & Coherence (\texttt{spec\_sim}) & 36 & $-1.0$ ($<$) & $-0.4972$ & 0.533 (F1) \\
+\texttt{ThresholdEditor} & Factuality (\texttt{dose\_max\_absz}) & 2 & $+1.0$ ($>$) & $-0.0226$ & 0.812 (F1) \\
+\midrule
+\texttt{RuleSafeWriter} & \texttt{oov\_rate} upper bound & --- & $>$ & $+0.3527$ & 95th pct (clean) \\
+\texttt{RuleSafeWriter} & \texttt{spec\_sim} lower bound & --- & $<$ & $+0.4209$ & 5th pct (clean) \\
+\texttt{RuleSafeWriter} & \texttt{dose\_max\_absz} upper bound & --- & $>$ & $+0.7603$ & 97th pct (clean) \\
+\texttt{RuleSafeWriter} & \texttt{dose\_unit\_unseen} upper bound & --- & $>$ & $-0.0648$ & 99th pct (clean) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+% ============================================================================
+% SECTION 5: EXPERIMENTAL RESULTS AND ANALYSIS
+% ============================================================================
+\section{Experimental Results and Analysis}
+\label{ch:experiments}
+
+\subsection{Evaluation Methodology}
+
+All trained models are evaluated on the untouched held-out \texttt{test} candidate bank (600 episodes per system, deterministic \texttt{EVAL\_SEED=2026}) using greedy policies ($\epsilon=0$, deterministic editor thresholding at $p>0.5$, zero learning). Fixing the evaluation seed guarantees that every team and baseline faces the exact same sequence of clinical cases and candidate pools, enabling paired bootstrap significance testing ($2{,}000$ replicates) over per-draft binary outcomes. For every learned experiment, we report mean $\pm$ population standard deviation across seeds 42, 43, and 44.
+
+\subsection{Learning Curves and Convergence}
+
+Figure~\ref{fig:m_lc_full} presents the 4,000-episode training curves for the \texttt{full} multi-agent team, logged every 50 episodes across three seeds. During the $\epsilon$-decay phase (episodes 50--2,000), mean writer return rises from $0.591$ to $2.470$ and stabilizes at $2.525$ by episode~4,000. Evaluator return rises from $-0.636$ (heavy early leakage under random drafting) to $+0.536$ at episode~2,000 and $+0.494$ at episode~4,000. Clean-and-accepted rate rises from $0.220$ to $0.707$ by episode~2,000 ($0.673$ at episode~4,000), while defect leakage falls from $0.633$ to $0.247$ and mean editorial rounds drop from $1.98$ (episode~500) to $1.38$.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.95\linewidth]{learning_curves_full.png}
+  \caption{Training learning curves for the \texttt{full} five-agent team across 4,000 episodes (mean $\pm$ std over seeds 42, 43, 44).}
+  \label{fig:m_lc_full}
+\end{figure}
+
+To isolate the impact of deep perception and adversarial editor updates on optimization dynamics, Figures~\ref{fig:m_lc_nodeep} and~\ref{fig:m_lc_noadv} display the corresponding training curves for \texttt{no\_deep} and \texttt{no\_adversarial}, while Figure~\ref{fig:m_val} and Table~\ref{tab:m_val} compare greedy validation trajectories every 500 episodes.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{learning_curves_no_deep.png}
+  \caption{Training learning curves for \texttt{no\_deep} (W1 classical features and linear policies, mean $\pm$ std over 3 seeds).}
+  \label{fig:m_lc_nodeep}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{learning_curves_no_adversarial.png}
+  \caption{Training learning curves for \texttt{no\_adversarial} (editors frozen after 1,500-episode warm-up, mean $\pm$ std over 3 seeds).}
+  \label{fig:m_lc_noadv}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.88\linewidth]{validation_curves.png}
+  \caption{Greedy validation \texttt{system\_score} every 500 episodes across \texttt{full}, \texttt{no\_adversarial}, and \texttt{no\_deep} (mean $\pm$ std over 3 seeds).}
+  \label{fig:m_val}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{Greedy validation trajectory (\texttt{val.csv}, mean $\pm$ std of \texttt{system\_score} and mean \texttt{clean\_accept\_rate} across seeds 42, 43, 44).}
+\label{tab:m_val}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}rcccccc@{}}
+\toprule
+\textbf{Episode} & \textbf{\texttt{full} Score} & \textbf{\texttt{full} CleanAcc} & \textbf{\texttt{no\_adv} Score} & \textbf{\texttt{no\_adv} CleanAcc} & \textbf{\texttt{no\_deep} Score} & \textbf{\texttt{no\_deep} CleanAcc} \\
+\midrule
+500  & $0.470 \pm 0.065$ & 0.723 & $0.518 \pm 0.045$ & 0.743 & $0.003 \pm 0.010$ & 0.017 \\
+1000 & $0.492 \pm 0.074$ & 0.707 & $0.432 \pm 0.061$ & 0.688 & $0.040 \pm 0.022$ & 0.078 \\
+1500 & $0.494 \pm 0.002$ & 0.725 & $0.459 \pm 0.015$ & 0.708 & $0.145 \pm 0.034$ & 0.417 \\
+2000 & $0.472 \pm 0.062$ & 0.719 & $0.461 \pm 0.040$ & 0.674 & $0.162 \pm 0.042$ & 0.438 \\
+2500 & $0.413 \pm 0.031$ & 0.666 & $0.415 \pm 0.011$ & 0.659 & $0.231 \pm 0.029$ & 0.466 \\
+3000 & $0.469 \pm 0.010$ & 0.710 & $0.498 \pm 0.014$ & 0.710 & $0.250 \pm 0.012$ & 0.466 \\
+3500 & $0.483 \pm 0.033$ & 0.722 & $0.438 \pm 0.020$ & 0.679 & $0.272 \pm 0.024$ & 0.477 \\
+4000 & $0.513 \pm 0.032$ & 0.732 & $0.450 \pm 0.045$ & 0.688 & $0.280 \pm 0.002$ & 0.491 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Two convergence patterns emerge clearly. First, nonlinear policies over W2+W4 deep perception (\texttt{full} and \texttt{no\_adversarial}) reach near-peak validation performance within the first 500--1,000 episodes ($0.470$--$0.518$): per-seed best checkpoints for \texttt{full} occur at ep~500 ($0.540$, seed~42), ep~3,500 ($0.520$, seed~43), and ep~1,000 ($0.578$, seed~44). Second, \texttt{no\_deep} starts from severe writer penalty ($-3.600$ at ep~50) and climbs slowly to a $0.280 \pm 0.002$ validation ceiling at ep~4,000 because linear Q-functions over classical features cannot separate subtle semantic and fluency defects cleanly.
+
+Table~\ref{tab:m_hist_snap} quantifies the internal training dynamics from \texttt{history.csv} across key episode milestones, while Table~\ref{tab:m_runs_21} archives the exact best validation checkpoint, convergence episode, and CPU wall-clock runtime for all 21 trained runs across all seven experiments (\texttt{runs/*/seed\_*/run.json}).
+
+\begin{table}[htbp]
+\centering
+\caption{Windowed training trajectory milestones (\texttt{runs/*/seed\_*/history.csv}, averaged over seeds 42, 43, 44).}
+\label{tab:m_hist_snap}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrcccccccc@{}}
+\toprule
+\textbf{System} & \textbf{Episode} & \textbf{Writer Ret} & \textbf{Eval Ret} & \textbf{CleanAcc} & \textbf{Leak} & \textbf{Rounds} & \textbf{Flu Rec} & \textbf{Coh Rec} & \textbf{Fact Rec} \\
+\midrule
+\texttt{full} & 50   & $+0.591$ & $-0.636$ & 0.220 & 0.633 & 1.79 & 0.956 & 0.353 & 0.990 \\
+              & 500  & $+0.652$ & $-0.442$ & 0.313 & 0.567 & 1.98 & 0.954 & 0.453 & 1.000 \\
+              & 1000 & $+1.471$ & $+0.061$ & 0.480 & 0.387 & 1.98 & 0.958 & 0.283 & 1.000 \\
+              & 2000 & $+2.470$ & $+0.536$ & 0.707 & 0.247 & 1.38 & 0.917 & 0.197 & 0.333 \\
+              & 3000 & $+2.354$ & $+0.505$ & 0.673 & 0.260 & 1.47 & 0.738 & 0.189 & 1.000 \\
+              & 4000 & $+2.525$ & $+0.494$ & 0.673 & 0.253 & 1.38 & 0.556 & 0.080 & 1.000 \\
+\midrule
+\texttt{no\_deep} & 50   & $-3.600$ & $-1.070$ & 0.120 & 0.747 & 1.78 & 0.744 & 0.394 & 0.968 \\
+                  & 1000 & $-2.632$ & $-0.418$ & 0.193 & 0.420 & 2.29 & 0.768 & 0.327 & 0.988 \\
+                  & 2000 & $-0.222$ & $+0.175$ & 0.427 & 0.260 & 2.23 & 0.575 & 0.244 & 0.933 \\
+                  & 4000 & $+0.597$ & $+0.362$ & 0.527 & 0.227 & 1.69 & 0.477 & 0.309 & 1.000 \\
+\midrule
+\texttt{no\_adversarial} & 50   & $+0.575$ & $-0.698$ & 0.193 & 0.660 & 1.73 & 0.948 & 0.363 & 0.991 \\
+                         & 1000 & $+1.409$ & $+0.036$ & 0.493 & 0.387 & 1.93 & 0.978 & 0.412 & 1.000 \\
+                         & 2000 & $+2.467$ & $+0.471$ & 0.660 & 0.267 & 1.60 & 0.889 & 0.067 & 0.667 \\
+                         & 4000 & $+2.498$ & $+0.494$ & 0.653 & 0.267 & 1.42 & 0.556 & 0.149 & 0.667 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Complete checkpoint provenance and CPU runtime across all 21 trained runs (\texttt{runs/*/seed\_*/run.json}).}
+\label{tab:m_runs_21}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{Experiment} & \multicolumn{3}{c}{\textbf{Seed 42 (Val / Ep / Min)}} & \multicolumn{3}{c}{\textbf{Seed 43 (Val / Ep / Min)}} & \multicolumn{3}{c}{\textbf{Seed 44 (Val / Ep / Min)}} \\
+\midrule
+\texttt{full}            & 0.540 & 500  & 1.94 & 0.520 & 3500 & 1.99 & 0.578 & 1000 & 1.78 \\
+\texttt{no\_adversarial} & 0.518 & 3000 & 1.67 & 0.498 & 500  & 1.65 & 0.580 & 500  & 1.80 \\
+\texttt{no\_deep}        & 0.278 & 3500 & 1.19 & 0.298 & 3500 & 1.16 & 0.280 & 4000 & 1.23 \\
+\texttt{scale\_editors\_1} & 0.020 & 1500 & 2.07 & 0.025 & 2000 & 1.64 & 0.013 & 3500 & 3.10 \\
+\texttt{scale\_editors\_2} & 0.023 & 4000 & 1.75 & $-0.008$ & 2000 & 1.70 & 0.020 & 3500 & 1.70 \\
+\texttt{scale\_writers\_2} & 0.570 & 4000 & 3.17 & 0.539 & 1000 & 3.05 & 0.555 & 500  & 3.14 \\
+\texttt{scale\_writers\_4} & 0.655 & 3500 & 5.47 & 0.569 & 4000 & 5.50 & 0.558 & 2000 & 5.62 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Strategy Evolution Across Ablations}
+
+Figures~\ref{fig:m_strat_full}--\ref{fig:m_strat_ab} track how writer candidate selection, editor flagging rates, and evaluator decisions evolve over training across \texttt{full}, \texttt{no\_deep}, and \texttt{no\_adversarial}. In \texttt{full}, the writer eliminates fluency ($11.5\% \to 0.8\%$) and factuality ($12.3\% \to 0.8\%$) round-1 picks while retaining $9.3\%$ coherence picks. In \texttt{no\_deep}, the linear writer still avoids dosing errors ($13.8\% \to 1.5\%$) because \texttt{dose\_max\_absz} is linearly separable, yet fails to reduce coherence picks at all ($13.2\% \to 13.7\%$). In \texttt{no\_adversarial}, frozen editors produce a nearly identical writer trajectory ($11.4\% \to 1.0\%$ fluency, $12.3\% \to 0.5\%$ factuality, $13.1\% \to 10.6\%$ coherence), confirming that the 1,500-episode warm-up establishes stable policing boundaries on stationary candidate pools.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{strategy_evolution_full.png}
+  \caption{Policy strategy evolution over 4,000 episodes for \texttt{full} (mean $\pm$ std over 3 seeds).}
+  \label{fig:m_strat_full}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{strategy_evolution_no_deep.png}
+    \caption{\texttt{no\_deep} strategy evolution}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{strategy_evolution_no_adversarial.png}
+    \caption{\texttt{no\_adversarial} strategy evolution}
+  \end{subfigure}
+  \caption{Strategy evolution for \texttt{no\_deep} and \texttt{no\_adversarial} across 4,000 training episodes.}
+  \label{fig:m_strat_ab}
+\end{figure}
+
+\subsection{Baseline Comparison and Role-Wise Attribution}
+
+Workshop~1 heuristic baselines fitted on 1,500 training episodes (\texttt{baseline\_fit.json}) establish strong classical references: single-feature \texttt{ThresholdEditor} rules achieve training F1 scores of $0.910$ (fluency, OOV rate $> 1.147$), $0.533$ (coherence, negated specialty similarity $> -0.497$), and $0.812$ (factuality, \texttt{dose\_max\_absz} $> -0.023$). Table~\ref{tab:m_baselines} reports the held-out test performance when swapping one RL role at a time for its W1 heuristic counterpart (\texttt{baseline\_comparison.csv}).
+
+\begin{table}[htbp]
+\centering
+\caption{Role-wise baseline comparison on 600 TEST cases (\texttt{baseline\_comparison.csv}, mean $\pm$ std over seeds 42, 43, 44).}
+\label{tab:m_baselines}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccccc@{}}
+\toprule
+\textbf{Swapped Role} & \textbf{Variant} & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{Factual Leak} & \textbf{Mean Rounds} & \textbf{Eval Return} \\
+\midrule
+None & RL team (\texttt{full}) & $0.520 \pm 0.032$ & 0.755 & 0.235 & 0.000 & 1.24 & 0.608 \\
+\midrule
+Evaluator & Rule evaluator (W1) & $0.536 \pm 0.039$ & 0.770 & 0.230 & 0.004 & 1.20 & 0.621 \\
+Evaluator & Accept-all evaluator & $0.473 \pm 0.012$ & 0.738 & 0.262 & 0.004 & 1.00 & 0.584 \\
+\midrule
+Editors & Threshold editors (W1) & $0.529 \pm 0.033$ & 0.761 & 0.232 & 0.000 & 1.16 & 0.611 \\
+\midrule
+Writer & Random writer & $0.119 \pm 0.022$ & 0.386 & 0.262 & 0.004 & 2.60 & 0.184 \\
+Writer & Greedy info (spammer) & $-0.002 \pm 0.001$ & 0.001 & 0.003 & 0.000 & 3.00 & 0.188 \\
+Writer & Fluent LM writer & $0.316 \pm 0.023$ & 0.602 & 0.284 & 0.001 & 2.06 & 0.366 \\
+Writer & Rule-safe writer (W1) & $0.409 \pm 0.025$ & 0.698 & 0.289 & 0.000 & 1.87 & 0.469 \\
+Writer & LogReg (privileged$^\dagger$) & $0.700 \pm 0.004$ & 0.847 & 0.147 & 0.000 & 1.06 & 0.763 \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\footnotesize{$^\dagger$Privileged upper bound: logistic regression trained directly on hidden ground-truth clean labels never observed by the RL writer.}
+\end{table}
+
+Table~\ref{tab:m_baselines} demonstrates an important, candid decomposition: the primary value of RL lies in the \emph{writer} agent, which outperforms the strongest unprivileged heuristic (\texttt{rule\_safe}) by $+0.111$ system score ($+27.0\%$ relative), reduces defect leakage by $5.4$ percentage points, and cuts mean editorial rounds from $1.87$ to $1.24$. Conversely, replacing RL editors with W1 threshold editors ($0.529$) or replacing the RL evaluator with the rule evaluator ($0.536$) achieves comparable system score, although the rule evaluator allows a $0.44\%$ factual leak rate whereas the RL evaluator holds factual leaks at $0.00\%$. Finally, the $0.180$ gap between \texttt{full} ($0.520$) and the privileged supervised upper bound \texttt{logreg\_privileged} ($0.700$) measures the exact cost of learning clinical quality purely through noisy, decentralized editor feedback.
+
+\subsection{Ablation Study, Per-Seed Variance, and Bootstrap Significance}
+
+Table~\ref{tab:m_ablations}, Table~\ref{tab:m_perseed}, Table~\ref{tab:m_bootstrap}, and Figure~\ref{fig:m_ablations} report the full ablation study on 600 held-out test cases.
+
+\begin{table}[htbp]
+\centering
+\caption{Ablation summary on 600 TEST cases (\texttt{ablation\_summary.csv}, mean $\pm$ std across seeds 42, 43, 44).}
+\label{tab:m_ablations}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{System} & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{Factual Leak} & \textbf{False Rej} & \textbf{Mean Rounds} & \textbf{Eval Return} \\
+\midrule
+\textbf{\texttt{full}} & $\mathbf{0.520 \pm 0.032}$ & $\mathbf{0.755 \pm 0.018}$ & $0.235 \pm 0.014$ & $\mathbf{0.000 \pm 0.000}$ & $0.002 \pm 0.001$ & $1.24 \pm 0.03$ & $0.608 \pm 0.024$ \\
+\texttt{no\_adversarial} & $0.513 \pm 0.023$ & $0.744 \pm 0.019$ & $0.231 \pm 0.016$ & $0.000 \pm 0.000$ & $0.007 \pm 0.006$ & $1.30 \pm 0.20$ & $0.588 \pm 0.027$ \\
+\texttt{no\_deep} & $0.354 \pm 0.008$ & $0.535 \pm 0.012$ & $0.180 \pm 0.012$ & $0.001 \pm 0.002$ & $0.049 \pm 0.005$ & $1.59 \pm 0.06$ & $0.415 \pm 0.003$ \\
+\texttt{no\_rl} (W1 team) & $0.120$ & $0.615$ & $0.385$ & $0.110$ & $0.000$ & $1.48$ & $0.226$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Per-seed held-out test metrics (\texttt{test\_results\_per\_seed.csv}, 600 cases per seed).}
+\label{tab:m_perseed}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{System} & \textbf{Seed} & \textbf{SysScore} & \textbf{CleanAcc} & \textbf{Leak} & \textbf{FactLeak} & \textbf{FalseRej} & \textbf{WriterRet} & \textbf{EvalRet} & \textbf{Fact F1} \\
+\midrule
+\texttt{full} & 42 & 0.518 & 0.757 & 0.238 & 0.000 & 0.002 & 2.357 & 0.612 & 0.889 \\
+\texttt{full} & 43 & 0.482 & 0.732 & 0.250 & 0.000 & 0.003 & 2.578 & 0.578 & 1.000 \\
+\texttt{full} & 44 & 0.560 & 0.777 & 0.217 & 0.000 & 0.002 & 2.570 & 0.636 & 0.444 \\
+\midrule
+\texttt{no\_adversarial} & 42 & 0.508 & 0.723 & 0.215 & 0.000 & 0.015 & 2.522 & 0.565 & 0.000 \\
+\texttt{no\_adversarial} & 43 & 0.487 & 0.740 & 0.253 & 0.000 & 0.005 & 2.588 & 0.575 & 0.000 \\
+\texttt{no\_adversarial} & 44 & 0.543 & 0.768 & 0.225 & 0.000 & 0.002 & 2.568 & 0.625 & 1.000 \\
+\midrule
+\texttt{no\_deep} & 42 & 0.343 & 0.525 & 0.178 & 0.003 & 0.042 & 1.902 & 0.412 & 0.724 \\
+\texttt{no\_deep} & 43 & 0.362 & 0.528 & 0.167 & 0.000 & 0.055 & 1.983 & 0.415 & 0.701 \\
+\texttt{no\_deep} & 44 & 0.357 & 0.552 & 0.195 & 0.000 & 0.050 & 2.069 & 0.418 & 0.688 \\
+\midrule
+\texttt{no\_rl} (W1) & --- & 0.120 & 0.615 & 0.385 & 0.110 & 0.000 & 2.641 & 0.226 & 0.647 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Paired bootstrap 95\% confidence intervals on clean-and-accepted rate differences (\texttt{ablation\_bootstrap.json}, 2,000 replicates over 600 paired test cases).}
+\label{tab:m_bootstrap}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Comparison} & \textbf{Mean Difference} & \textbf{95\% Bootstrap CI} & \textbf{Significant ($\alpha=0.05$)?} \\
+\midrule
+\texttt{full} $-$ \texttt{no\_deep} & $+0.220$ & $[+0.188,\; +0.252]$ & Yes \\
+\texttt{full} $-$ \texttt{no\_rl} & $+0.140$ & $[+0.103,\; +0.176]$ & Yes \\
+\texttt{full} $-$ \texttt{no\_adversarial} & $+0.011$ & $[-0.009,\; +0.031]$ & No \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.84\linewidth]{ablations.png}
+  \caption{Held-out test comparison of clean-and-accepted rate, defect leak rate, and factual leak rate across all four ablation systems (mean $\pm$ std over 3 seeds).}
+  \label{fig:m_ablations}
+\end{figure}
+
+Deep perception plus nonlinear agents (\texttt{full} vs.\ \texttt{no\_deep}) accounts for $+22.0$ percentage points of clean acceptance ($p<0.05$), and RL coordination (\texttt{full} vs.\ \texttt{no\_rl}) adds $+0.400$ system score ($+333\%$ relative) while reducing published dosing errors from $11.0\%$ to $0.0\%$. In contrast, continuous adversarial editor updates (\texttt{full} vs.\ \texttt{no\_adversarial}) yield a non-significant $+1.1$ percentage-point difference on in-distribution test cases. Notice in Table~\ref{tab:m_perseed} that \texttt{no\_adversarial} seeds~42 and~43 show $0.000$ factuality F1 solely because the writer submitted \emph{zero} dosing defects during the entire 600-case evaluation ($0$ TP, $0$ FN), not because the editor failed.
+
+Table~\ref{tab:m_editor_detail} disaggregates per-editor precision, recall, F1, and flag rate on the 600 held-out test cases across all four ablation systems (\texttt{test\_results\_per\_seed.csv}, averaged over seeds). Two diagnostic patterns merit careful interpretation. First, in \texttt{full}, the fluency editor's aggregate F1 ($0.069 \pm 0.055$) appears low solely because the trained writer submits almost zero fluency defects on test ($0.12\%$--$0.44\%$ of picks across seeds), so even a $0.39\%$ false-positive rate on clean sentences dominates the precision denominator. Second, \texttt{no\_deep} exhibits higher coherence F1 ($0.221$ vs.\ $0.167$) only because its weaker linear writer submits nearly twice as many off-topic sentences ($13.7\%$ vs.\ $7.2\%$), inflating editor precision despite much worse overall system score ($0.354$ vs.\ $0.520$).
+
+\begin{table}[htbp]
+\centering
+\caption{Per-editor precision, recall, F1, and flag rate on 600 TEST cases (\texttt{test\_results\_per\_seed.csv}, mean across seeds).}
+\label{tab:m_editor_detail}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+\textbf{System} & \textbf{Flu Prec} & \textbf{Flu Rec} & \textbf{Flu Flag} & \textbf{Coh Prec} & \textbf{Coh Rec} & \textbf{Coh Flag} & \textbf{Fact Prec} & \textbf{Fact Rec} & \textbf{Fact Flag} \\
+\midrule
+\texttt{full} & 0.058 & 0.086 & 0.004 & 0.250 & 0.127 & 0.038 & 0.695 & 1.000 & 0.002 \\
+\texttt{no\_adversarial} & 0.197 & 0.264 & 0.005 & 0.200 & 0.047 & 0.018 & 0.333$^\dagger$ & 0.333$^\dagger$ & 0.000 \\
+\texttt{no\_deep} & 0.169 & 0.134 & 0.015 & 0.393 & 0.154 & 0.054 & 0.544 & 1.000 & 0.037 \\
+\texttt{no\_rl} (W1) & 1.000 & 0.143 & 0.000 & 0.360 & 0.120 & 0.031 & 0.601 & 0.699 & 0.104 \\
+\bottomrule
+\end{tabular}}
+\par\vspace{2pt}\footnotesize{$^\dagger$In \texttt{no\_adversarial}, seeds 42 and 43 received zero dosing picks on TEST ($0$ TP, $0$ FN), setting precision/recall to $0$ by convention; seed 44 achieved $1.000$ precision and $1.000$ recall.}
+\end{table}
+
+\subsubsection{Candid Assessment of Negative and Mixed Results}
+Three mixed findings bound the claims of this study: (i) continuous adversarial editor updates (\texttt{full}) do not significantly beat warm-up-frozen editors (\texttt{no\_adversarial}) on in-distribution test cases ($+0.011$, 95\% CI $[-0.009, 0.031]$), though they yield a $+0.048$ system-score advantage on unseen specialties; (ii) classical W1 \texttt{ThresholdEditor} ($0.529$) and \texttt{RuleEvaluator} ($0.536$) match their RL counterparts on nominal test drafts, proving that the multi-agent RL gain concentrates in the permutation-equivariant writer ($+0.111$ over \texttt{rule\_safe}); and (iii) the privileged supervised writer (\texttt{logreg\_privileged}, $0.700$) outperforms the RL writer by $+0.180$, quantifying the irreducible cost of learning without direct ground-truth labels.
+
+\subsection{Failure Analysis and Qualitative Error Inspection}
+
+Analyzing all 600 test reports of \texttt{full} (seed~42, \texttt{failure\_analysis.json}) yields 454 clean-accepted drafts ($75.7\%$), 143 leaked drafts ($23.8\%$) containing 161 individual defective sentences, 2 correctly rejected defective drafts, and 1 false rejection ($0.17\%$). Table~\ref{tab:m_failures} breaks down leaked defects by category and specialty.
+
+\begin{table}[htbp]
+\centering
+\caption{Leaked defect taxonomy and specialty-level leak rates on TEST (\texttt{failure\_analysis.json}, \texttt{full} seed~42, $n=600$ reports).}
+\label{tab:m_failures}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lrlrr@{}}
+\toprule
+\textbf{Defect Category (Source)} & \textbf{Count (\%)} & \textbf{Specialty} & \textbf{Train Docs} & \textbf{Report Leak Rate} \\
+\midrule
+Coherence (\texttt{real}) & 158 (98.1\%) & Orthopedic & 53 & 70.37\% \\
+Fluency (\texttt{typo}) & 2 (1.2\%) & Cardiovascular / Pulmonary & 55 & 62.50\% \\
+Fluency (\texttt{lm}) & 1 (0.6\%) & Consult - History and Phy. & 334 & 39.86\% \\
+Factuality (\texttt{dose}) & 0 (0.0\%) & Radiology & 178 & 26.98\% \\
+ & & Surgery & 761 & 10.63\% \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Figure~\ref{fig:m_spec} confirms that editor cross-talk is zero (strictly diagonal flagging), with $100\%$ factuality recall and $0.09\%$ false-positive rate on clean sentences. The overwhelming majority of failures ($158/161$, $98.1\%$) stem from cross-specialty coherence leaks concentrated in low-resource specialties (\emph{Orthopedic} $70.4\%$, \emph{Cardiovascular / Pulmonary} $62.5\%$). Qualitative inspection of \texttt{failure\_examples.md} exposes two systematic failure modes:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Specialty-agnostic clinical boilerplate:} Generic examination and disposition sentences such as \textit{``CV: Regular rate and rhythm without murmurs, rubs or gallops.''} (leaked into a \emph{Consult - History and Phy.} note) or \textit{``The patient is to be discharged home to the care of the son.''} (leaked into \emph{Surgery}) are indistinguishable from same-specialty prose at the sentence level.
+  \item \textbf{Overlapping anatomical and procedural vocabulary:} A \emph{Surgery} knee arthroscopy note accepts \textit{``Cervical spondylosis with herniated nucleus pulposus C4-C5, C5-C6, and C6-C7 with stenosis.''} (orthopedic/radiology phrasing), while a \emph{Cardiovascular / Pulmonary} stress-test note accepts \textit{``The wound was irrigated with antibiotic solution.''} (surgical prose).
+\end{itemize}
+
+Table~\ref{tab:m_fail_cases} documents six representative leaked reports verbatim from \texttt{reports/failure\_examples.md}, illustrating how both boilerplate clinical prose and cross-specialty anatomical overlap defeat sentence-level coherence auditing even when dosing safety holds at $100\%$.
+
+\begin{table}[htbp]
+\centering
+\caption{Qualitative failure case studies from \texttt{reports/failure\_examples.md} (\texttt{full}, seed~42, TEST). All leaked sentences shown were passed unflagged by the editors and accepted by the evaluator.}
+\label{tab:m_fail_cases}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.2cm}p{1.2cm}Xp{3.8cm}@{}}
+\toprule
+\textbf{Target Specialty} & \textbf{Rounds} & \textbf{Leaked Sentence (Hidden Defect = Coherence, \texttt{real})} & \textbf{Root-Cause Diagnosis} \\
+\midrule
+Consult - History and Phy. & 1 & \textit{``CV: Regular rate and rhythm without murmurs, rubs or gallops.''} & Specialty-agnostic physical-exam boilerplate; sits beside clean sentence \textit{``Cardiovascular: Regular rate and rhythm.''} \\
+\addlinespace
+Surgery & 1 & \textit{``Cervical spondylosis with herniated nucleus pulposus C4-C5, C5-C6, and C6-C7 with stenosis.''} & Anatomical/procedural overlap between spine surgery, orthopedics, and radiology blurs TF-IDF specialty vectors. \\
+\addlinespace
+Orthopedic & 1 & \textit{``Limited in views of baby A with a nasolabial region.''} & Minority-specialty sparsity (only 53 Orthopedic training docs) weakens centroid specificity against obstetrics/radiology prose. \\
+\addlinespace
+Surgery & 1 & \textit{``The patient is to be discharged home to the care of the son.''} & Generic discharge disposition phrasing carries zero specialty-discriminative tokens. \\
+\addlinespace
+Radiology & 3 & \textit{``I had Cardiology come to see the patient, who reviewed the records from Fountain Valley.''} & Clinical consult prose mentions cardiology; evaluator requested revisions across 3 rounds without an explicit coherence flag. \\
+\addlinespace
+Cardiovascular / Pulmonary & 3 & \textit{``The wound was irrigated with antibiotic solution.''} & Surgical operative boilerplate bleeds into low-resource cardiopulmonary notes (55 training docs, $62.5\%$ leak rate). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.66\linewidth]{editor_specialization.png}
+  \caption{Editor specialization matrix on TEST (\texttt{full}, seed~42). Off-diagonal cross-criterion interference is strictly zero.}
+  \label{fig:m_spec}
+\end{figure}
+
+\subsection{Reproducibility Statement}
+
+Every experiment is reproducible from source using pinned CPU dependencies (\texttt{requirements.txt}: Python~3.13.2, \texttt{torch==2.15.0}, \texttt{numpy==2.5.5}, \texttt{pandas==3.1.2}, \texttt{pyarrow==26.0.1}, \texttt{scikit-learn==1.9.1}, \texttt{matplotlib==3.11.2}). Master seed \texttt{42} governs data splits, perception pretraining, and candidate banks; seeds \texttt{42, 43, 44} govern multi-agent training; \texttt{EVAL\_SEED=2026} governs held-out evaluation and bootstrap resampling. Wall-clock compute on a laptop CPU totals $35.25$~minutes for perception pretraining plus $1.16$--$5.62$~minutes per RL run ($1.90$~min mean for \texttt{full}, $5.53$~min for \texttt{scale\_writers\_4}), enabling full end-to-end replication of all 21 runs, tables, and 18 figures in under 90~CPU-minutes.
+
+% ============================================================================
+% SECTION 6: MULTI-AGENT DYNAMICS
+% ============================================================================
+\section{Multi-Agent Dynamics}
+\label{ch:multiagent}
+
+\subsection{Emergent Co-Adaptation Across System Configurations}
+
+Table~\ref{tab:m_emergence} compiles the quantitative co-adaptation indicators from \texttt{reports/emergence.json} across all seven trained configurations, comparing the first 10\% and final 10\% of training episodes (averaged over three seeds). Figures~\ref{fig:m_arms_full} and~\ref{fig:m_arms_ab} visualize the coupled writer-pick and editor-recall trajectories for \texttt{full}, \texttt{no\_deep}, and \texttt{no\_adversarial}.
+
+\begin{table}[htbp]
+\centering
+\caption{Emergence indicators across all seven trained experiments (\texttt{emergence.json}, first 10\% $\to$ last 10\% of training, mean over 3 seeds).}
+\label{tab:m_emergence}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Experiment} & \textbf{Flu Pick} & \textbf{Coh Pick} & \textbf{Fact Pick} & \textbf{Fact Recall} & \textbf{Exploit Gap} & \textbf{Mean Info} & \textbf{CleanAcc} \\
+\midrule
+\texttt{full} & $0.115 \to 0.008$ & $0.128 \to 0.093$ & $0.123 \to 0.008$ & $0.996 \to 0.833$ & $-0.049 \to +0.060$ & $0.385 \to 0.438$ & $0.263 \to 0.695$ \\
+\texttt{no\_adversarial} & $0.114 \to 0.010$ & $0.131 \to 0.106$ & $0.123 \to 0.005$ & $0.996 \to 0.750$ & $-0.034 \to +0.068$ & $0.386 \to 0.446$ & $0.252 \to 0.651$ \\
+\texttt{no\_deep} & $0.130 \to 0.023$ & $0.132 \to 0.137$ & $0.138 \to 0.015$ & $0.959 \to 0.953$ & $-0.605 \to -0.258$ & $0.403 \to 0.460$ & $0.132 \to 0.491$ \\
+\texttt{scale\_editors\_1} & --- & --- & $0.115 \to 0.006$ & $1.000 \to 0.583$ & $+0.227 \to +0.347$ & $0.388 \to 0.509$ & $0.142 \to 0.093$ \\
+\texttt{scale\_editors\_2} & --- & $0.137 \to 0.082$ & $0.124 \to 0.006$ & $0.999 \to 0.792$ & $+0.095 \to +0.223$ & $0.390 \to 0.470$ & $0.156 \to 0.248$ \\
+\texttt{scale\_writers\_2} & $0.122 \to 0.011$ & $0.131 \to 0.096$ & $0.125 \to 0.007$ & $0.999 \to 0.958$ & $-0.068 \to +0.057$ & $0.396 \to 0.447$ & $0.249 \to 0.686$ \\
+\texttt{scale\_writers\_4} & $0.123 \to 0.009$ & $0.129 \to 0.085$ & $0.125 \to 0.006$ & $0.999 \to 1.000$ & $-0.059 \to +0.016$ & $0.393 \to 0.435$ & $0.244 \to 0.747$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.92\linewidth]{arms_race_full.png}
+  \caption{Writer defect pick rates vs.\ editor recall trajectories in \texttt{full}, illustrating selective policing and prior-driven editor complacency.}
+  \label{fig:m_arms_full}
+\end{figure}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{arms_race_no_deep.png}
+    \caption{\texttt{no\_deep} co-adaptation}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.49\linewidth}
+    \includegraphics[width=\linewidth]{arms_race_no_adversarial.png}
+    \caption{\texttt{no\_adversarial} co-adaptation}
+  \end{subfigure}
+  \caption{Writer--editor co-adaptation trajectories for \texttt{no\_deep} and \texttt{no\_adversarial}.}
+  \label{fig:m_arms_ab}
+\end{figure}
+
+The empirical data confirm Hypotheses~H1, H2, H3, and H5 directly:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Selective policing (H1):} High-recall auditors eliminate fluency and dosing defects ($>93\%$ relative drop), while the writer harvests extra informativeness ($0.385 \to 0.438$) by exploiting the coherence editor's blind spot ($9.3\%$ residual picks, exploitation gap $+0.060$).
+  \item \textbf{Uncovered-criterion collapse (H2):} With only one editor (\texttt{scale\_editors\_1}), the writer drives mean informativeness to $0.509$ and exploitation gap to $+0.347$, causing clean acceptance to decline over training ($0.142 \to 0.093$).
+  \item \textbf{Prior-driven editor complacency (H3):} As defects become scarce, single-writer editor recall falls sharply (fluency $0.953 \to 0.492$, coherence $0.410 \to 0.140$, factuality $0.996 \to 0.833$). Both on-policy threshold drift and writer selection of harder residual defects contribute to this decay.
+  \item \textbf{Multi-writer stabilization (H5):} Four concurrent writers (\texttt{scale\_writers\_4}) supply $4\times$ on-policy review volume per episode, preserving $1.000$ factuality recall, lifting late fluency recall to $0.720$ and coherence recall to $0.273$, and shrinking the exploitation gap to $+0.016$.
+\end{enumerate}
+
+\begin{table}[htbp]
+\centering
+\caption{Lagged co-adaptation correlations $\text{corr}(\text{recall}_t, \text{pick}_{t+1})$ across all seven experiments (\texttt{reports/emergence.json}). Positive correlations reflect joint co-decline of defect prevalence and editor recall under prior shift.}
+\label{tab:m_lagged}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Experiment} & \textbf{Fluency Corr} & \textbf{Coherence Corr} & \textbf{Factuality Corr} \\
+\midrule
+\texttt{full} & $+0.491$ & $+0.569$ & $+0.460$ \\
+\texttt{no\_adversarial} & $+0.564$ & $+0.485$ & $+0.453$ \\
+\texttt{no\_deep} & $+0.547$ & $+0.038$ & $+0.174$ \\
+\texttt{scale\_editors\_1} & -- & -- & $+0.517$ \\
+\texttt{scale\_editors\_2} & -- & $+0.564$ & $+0.444$ \\
+\texttt{scale\_writers\_2} & $+0.556$ & $+0.673$ & $+0.223$ \\
+\texttt{scale\_writers\_4} & $+0.696$ & $+0.840$ & $-0.281$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+In Table~\ref{tab:m_lagged}, \texttt{scale\_writers\_4} is the sole configuration displaying a \emph{negative} lagged factuality correlation ($-0.281$): because four concurrent writers maintain enough dosing-review throughput to keep factuality recall pinned at $1.000$ without prior-shift decay, recall increases actively suppress subsequent writer dosing picks rather than co-decaying with them.
+
+\subsection{Game-Theoretic Analysis of the Writer--Editor Meta-Game}
+
+Holding the evaluator fixed at \texttt{RuleEvaluator}, \texttt{src/evaluate.py::section\_game} simulates all 16 matchups between four writer strategies (\texttt{RL writer}, \texttt{rule\_safe}, \texttt{greedy\_info}, \texttt{random}) and four editor-board strategies (\texttt{RL editors}, \texttt{threshold}, \texttt{lenient}, \texttt{strict}) over 300 test episodes averaged across seeds 42--44 (\texttt{game\_theory.json}). Table~\ref{tab:m_bimatrix} and Figure~\ref{fig:m_game} present the resulting bimatrix and welfare surface.
+
+\begin{table}[htbp]
+\centering
+\caption{Empirical $4 \times 4$ bimatrix game (\texttt{game\_theory.json}). Entries report $(A_{ij},\; B_{ij} \mid W_{ij})$: writer payoff, mean editor reward per review, and social welfare (\texttt{system\_score}). Bold entries form the best-response cycle; $^\star$ marks maximum social welfare.}
+\label{tab:m_bimatrix}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Writer $\backslash$ Editors} & \textbf{\texttt{RL editors}} & \textbf{\texttt{threshold (W1)}} & \textbf{\texttt{lenient}} & \textbf{\texttt{strict}} \\
+\midrule
+\textbf{\texttt{RL writer}} & $\mathbf{(2.533,\; 0.071 \mid 0.484)}$ & $\mathbf{(2.556,\; 0.078 \mid 0.551^\star)}$ & $(2.639,\; 0.070 \mid 0.447)$ & $(-33.082,\; -0.454 \mid 0.000)$ \\
+\textbf{\texttt{rule\_safe (W1)}} & $\mathbf{(2.294,\; 0.085 \mid 0.441)}$ & $\mathbf{(2.660,\; 0.070 \mid 0.157)}$ & $(3.046,\; -0.016 \mid -0.573)$ & $(-32.533,\; -0.408 \mid 0.000)$ \\
+\textbf{\texttt{greedy\_info}} & $(-5.312,\; 0.242 \mid -0.043)$ & $(-5.034,\; 0.266 \mid -0.057)$ & $(3.830,\; -0.357 \mid -1.930)$ & $(-28.921,\; -0.126 \mid 0.000)$ \\
+\textbf{\texttt{random}} & $(-0.016,\; 0.134 \mid -0.070)$ & $(0.474,\; 0.134 \mid -0.017)$ & $(2.676,\; -0.096 \mid -1.223)$ & $(-32.473,\; -0.295 \mid 0.000)$ \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_writer_payoff.png}
+    \caption{Writer payoff $A_{ij}$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_editor_payoff.png}
+    \caption{Editor payoff $B_{ij}$}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.32\linewidth}
+    \includegraphics[width=\linewidth]{game_welfare.png}
+    \caption{Social welfare $W_{ij}$}
+  \end{subfigure}
+  \caption{Empirical payoff and social welfare heatmaps (\texttt{game\_theory.json}); boxed cells mark the four-state best-response cycle.}
+  \label{fig:m_game}
+\end{figure}
+
+\begin{algorithm}[htbp]
+\caption{Exact Support-Enumeration Nash Equilibrium Solver (\texttt{src/analysis/game\_theory.py})}
+\label{alg:m_nash}
+\begin{algorithmic}[1]
+\Require Writer payoff $A \in \mathbb{R}^{m \times n}$, editor payoff $B \in \mathbb{R}^{m \times n}$, social welfare $W \in \mathbb{R}^{m \times n}$.
+\State Compute best-response masks $\text{BR}_W[i,j] = \mathbb{I}[A_{ij} \ge \max_{i'} A_{i'j} - 10^{-9}]$ and $\text{BR}_E[i,j] = \mathbb{I}[B_{ij} \ge \max_{j'} B_{ij'} - 10^{-9}]$.
+\State Extract pure Nash set $\mathcal{P} = \{(i,j) : \text{BR}_W[i,j] \land \text{BR}_E[i,j]\}$ and trace alternating best-response cycle from column~0.
+\State Initialize mixed equilibrium set $\mathcal{EQ} \gets \emptyset$.
+\For{support cardinality $k = 1$ to $\min(m, n)$}
+  \For{every pair of subsets $I \subseteq \{1,\dots,m\}$, $J \subseteq \{1,\dots,n\}$ with $|I|=|J|=k$}
+    \State Solve $(k+1)\times(k+1)$ linear system $A_{I,J} q_J - v\mathbf{1}_k = 0,\; \mathbf{1}_k^\top q_J = 1$; reject if singular or $\min(q_J) < -10^{-9}$.
+    \State Solve $(k+1)\times(k+1)$ linear system $B_{I,J}^\top p_I - u\mathbf{1}_k = 0,\; \mathbf{1}_k^\top p_I = 1$; reject if singular or $\min(p_I) < -10^{-9}$.
+    \State Embed $p_I, q_J$ into $\Delta^m, \Delta^n$; verify no profitable pure deviation outside $(I,J)$ within tolerance $10^{-7}$.
+    \State Append $(p, q, v, u, p^\top W q)$ to $\mathcal{EQ}$ if not duplicate.
+  \EndFor
+\EndFor
+\State Compute Pareto-undominated front and welfare gap $\Delta W = \max W - \min_{(p,q)\in\mathcal{EQ}} p^\top W q$.
+\end{algorithmic}
+\end{algorithm}
+
+Exact analysis via Algorithm~\ref{alg:m_nash} confirms Hypothesis~H4. Substituting the $2 \times 2$ cycle subgame payoffs from Table~\ref{tab:m_bimatrix} into the indifference equations illustrates why equilibrium mixing arises:
+\begin{align}
+  2.533\,q_{\text{RL}} + 2.556\,(1 - q_{\text{RL}}) &= 2.294\,q_{\text{RL}} + 2.660\,(1 - q_{\text{RL}}) \implies q_{\text{RL}}^\star = \frac{0.104}{0.343} \approx 0.3020, \\
+  0.0710\,p_{\text{RL}} + 0.0847\,(1 - p_{\text{RL}}) &= 0.0779\,p_{\text{RL}} + 0.0696\,(1 - p_{\text{RL}}) \implies p_{\text{RL}}^\star = \frac{0.0151}{0.0220} \approx 0.6849.
+\end{align}
+Table~\ref{tab:m_br_pareto} summarizes the complete best-response correspondences and all nine Pareto-undominated strategy profiles from \texttt{game\_theory.json}.
+
+\begin{table}[htbp]
+\centering
+\caption{Best-response correspondences and Pareto front structure (\texttt{reports/game\_theory.json}).}
+\label{tab:m_br_pareto}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{3.0cm}p{2.6cm}p{2.8cm}X@{}}
+\toprule
+\textbf{Strategy} & \textbf{Best Response} & \textbf{In Cycle / Mix?} & \textbf{Strategic Interpretation} \\
+\midrule
+\texttt{RL editors} & \texttt{RL writer} & Yes ($q=0.302$) & Learned editors punish \texttt{rule\_safe} blind spots, forcing the writer to use RL. \\
+\texttt{threshold (W1)} & \texttt{rule\_safe (W1)} & Yes ($q=0.698$) & Fixed single-feature thresholds leave narrow gaps exploited by \texttt{rule\_safe}. \\
+\texttt{lenient} & \texttt{greedy\_info} & No & Zero oversight invites immediate informativeness spamming ($W=-1.930$). \\
+\texttt{strict} & \texttt{greedy\_info} & No (dominated) & Always flagging drives writer payoff to $\le -28.9$ and welfare to $0.000$. \\
+\midrule
+\texttt{RL writer} & \texttt{threshold (W1)} & Yes ($p=0.685$) & Clean RL drafts reward lower-FP threshold editors ($0.078$ vs.\ $0.071$); social optimum $W=0.551$. \\
+\texttt{rule\_safe (W1)} & \texttt{RL editors} & Yes ($p=0.315$) & Rule writer's residual defects give RL editors higher detection reward ($0.085$ vs.\ $0.070$). \\
+\texttt{greedy\_info} & \texttt{threshold (W1)} & No & High defect density maximizes threshold editor TP rate ($0.266$). \\
+\texttt{random} & \texttt{RL editors} & No & Uniform defects yield nearly equal payoff for RL and threshold editors ($0.134$). \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+The resulting equilibrium structure exhibits three key properties:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Zero Pure Nash Equilibria and Best-Response Cycle:} Alternating best responses trace the cycle $\text{RL editors} \to \text{RL writer} \to \text{threshold (W1)} \to \text{rule\_safe (W1)} \to \text{RL editors}$. Against \texttt{threshold} editors, \texttt{rule\_safe} gains higher writer payoff ($2.660$ vs.\ $2.556$) by exploiting threshold blind spots, yet \texttt{RL editors} then best-respond to \texttt{rule\_safe} ($0.085$ vs.\ $0.070$), pushing the writer back to \texttt{RL writer} ($2.533$ vs.\ $2.294$), against which \texttt{threshold} editors edge out \texttt{RL editors} ($0.078$ vs.\ $0.071$) via lower false-positive cost.
+  \item \textbf{Unique Mixed-Strategy Nash Equilibrium:} Support enumeration finds one Nash equilibrium~\cite{nash1950equilibrium}: writer plays $68.49\%$ \texttt{RL writer} and $31.51\%$ \texttt{rule\_safe}, while editors play $30.20\%$ \texttt{RL editors} and $69.80\%$ \texttt{threshold (W1)}, yielding expected payoffs $(2.549,\; 0.0753)$ and expected welfare $0.4401$.
+  \item \textbf{Pareto Front and Price of Anarchy:} Nine of 16 cells lie on the Pareto front, whereas $(\text{RL writer}, \text{RL editors})$ is weakly dominated by $(\text{RL writer}, \text{threshold})$. Because strategic best-response play destabilizes the social optimum $(\text{RL writer}, \text{threshold})$ ($W_{\max}=0.5511$), the equilibrium suffers a welfare gap of $\Delta W = 0.5511 - 0.4401 = 0.1110$ ($20.1\%$ loss).
+\end{itemize}
+
+\subsection{Scalability Across Editor and Writer Counts}
+
+Table~\ref{tab:m_scale} and Figure~\ref{fig:m_scale} summarize scalability experiments (\texttt{scalability.csv}). Removing editors destroys system quality: one editor (\texttt{scale\_editors\_1}) drops clean acceptance to $5.9\%$ (system score $-0.002$) and two editors (\texttt{scale\_editors\_2}) drop it to $23.6\%$ (system score $0.013$), forcing heavy evaluator rejections ($13.7\%$ and $8.9\%$ false rejections). Conversely, scaling concurrent writers to $N_w=2$ and $N_w=4$ improves system score monotonically ($0.520 \to 0.527 \to 0.567$), reduces defect leakage ($23.5\% \to 20.6\%$), halves inter-seed standard deviation ($0.032 \to 0.016$), and scales CPU training time sub-linearly per draft ($1.90 \to 3.12 \to 5.53$~min).
+
+\begin{table}[htbp]
+\centering
+\caption{Scalability across editor and writer counts on 600 TEST drafts (\texttt{scalability.csv}, mean $\pm$ std over 3 seeds).}
+\label{tab:m_scale}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Experiment} & $N_w$ & $N_e$ & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{False Rej} & \textbf{Train Min} \\
+\midrule
+\texttt{scale\_editors\_1} & 1 & 1 & $-0.002 \pm 0.008$ & 0.059 & 0.061 & 0.137 & 2.27 \\
+\texttt{scale\_editors\_2} & 1 & 2 & $0.013 \pm 0.034$ & 0.236 & 0.222 & 0.089 & 1.72 \\
+\texttt{full} & 1 & 3 & $0.520 \pm 0.032$ & 0.755 & 0.235 & 0.002 & 1.90 \\
+\texttt{scale\_writers\_2} & 2 & 3 & $0.527 \pm 0.017$ & 0.757 & 0.229 & 0.004 & 3.12 \\
+\texttt{scale\_writers\_4} & 4 & 3 & $\mathbf{0.567 \pm 0.016}$ & $\mathbf{0.773}$ & $\mathbf{0.206}$ & 0.007 & 5.53 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.84\linewidth]{scalability.png}
+  \caption{Scalability across editor-board sizes and concurrent writer pools (\texttt{scalability.csv}).}
+  \label{fig:m_scale}
+\end{figure}
+
+\subsection{Robustness Under Adversarial and Distributional Stress}
+
+Table~\ref{tab:m_rob} and Figure~\ref{fig:m_rob} compare the RL team against the Workshop~1 heuristic team across six stress tests (\texttt{robustness.csv}). Under subtle $2\times$ dosing errors and $3\%$ typo noise, the RL team preserves $0.425 \pm 0.051$ system score and $0.000$ factual leak, whereas W1 collapses to $-0.093$ with $14.0\%$ factual leaks. Under defect-heavy pools ($p_{\text{def}}=(1,1,1)$), RL maintains $0.410 \pm 0.043$ ($0.000$ factual leak) vs.\ W1's $-0.173$ ($15.2\%$ factual leak). Against an adversarial \texttt{greedy\_info} spammer writer, the RL editors and evaluator reject $99.94\%$--$100.0\%$ of defective drafts with $0.000$ factual leaks across all three environments, whereas W1 leaks $2.8\%$--$3.8\%$ erroneous doses.
+
+\begin{table}[htbp]
+\centering
+\caption{Robustness stress tests on 600 TEST cases (\texttt{robustness.csv}, mean $\pm$ std over 3 seeds for RL team).}
+\label{tab:m_rob}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{Scenario} & \textbf{System} & \textbf{System Score} & \textbf{Clean Acc} & \textbf{Defect Leak} & \textbf{Factual Leak} & \textbf{Fact F1} \\
+\midrule
+Standard & RL / W1 & $0.520 \pm 0.032$ / $0.120$ & 0.755 / 0.615 & 0.235 / 0.385 & 0.000 / 0.110 & 0.778 / 0.647 \\
+Subtle ($2\times$, 3\% typo) & RL / W1 & $0.425 \pm 0.051$ / $-0.093$ & 0.707 / 0.523 & 0.282 / 0.477 & 0.000 / 0.140 & 0.847 / 0.787 \\
+Defect-heavy ($p=1.0$) & RL / W1 & $0.410 \pm 0.043$ / $-0.173$ & 0.690 / 0.488 & 0.280 / 0.510 & 0.000 / 0.152 & 0.822 / 0.714 \\
+Adversarial writer (std) & RL / W1 & $-0.001 \pm 0.001$ / $-0.057$ & 0.000 / 0.003 & 0.001 / 0.032 & 0.000 / 0.028 & 0.867 / 0.860 \\
+Adversarial + subtle & RL / W1 & $-0.001 \pm 0.001$ / $-0.078$ & 0.000 / 0.003 & 0.001 / 0.043 & 0.000 / 0.038 & 0.869 / 0.861 \\
+Adversarial + heavy & RL / W1 & $0.000 \pm 0.000$ / $-0.013$ & 0.000 / 0.000 & 0.000 / 0.007 & 0.000 / 0.007 & 0.908 / 0.903 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.86\linewidth]{robustness.png}
+  \caption{System score across subtle defects, defect-heavy pools, and adversarial writer attacks (\texttt{robustness.csv}).}
+  \label{fig:m_rob}
+\end{figure}
+
+\subsection{Generalization to Unseen Clinical Specialties}
+
+Zero-shot transfer to five unseen specialties (\emph{General Medicine}, \emph{Neurology}, \emph{Urology}, \emph{Gastroenterology}, \emph{Obstetrics / Gynecology}; Table~\ref{tab:m_gen}, Figure~\ref{fig:m_gen}) exposes the sharp boundary between domain-invariant safety rules and closed-world semantic perception~\cite{finlayson2021clinician,dasilva2019transfer}. All RL systems retain $0.000$ factual leak rate zero-shot (vs.\ $11.2\%$ for \texttt{no\_rl}), proving that $\log_{10}$ dose plausibility transfers reliably across departments. However, coherence leakage more than doubles ($23.5\% \to 51.0\%$ in \texttt{full}), pushing system score to $-0.061 \pm 0.044$ (still substantially ahead of \texttt{no\_adversarial} at $-0.108 \pm 0.048$ and \texttt{no\_rl} at $-0.460$).
+
+\begin{table}[htbp]
+\centering
+\caption{Zero-shot generalization on 600 cases from five unseen clinical specialties (\texttt{generalization.csv}, mean $\pm$ std over 3 seeds).}
+\label{tab:m_gen}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{System} & \textbf{Seen Score} & \textbf{Unseen Score} & \textbf{Unseen CleanAcc} & \textbf{Unseen Leak} & \textbf{Unseen FactLeak} \\
+\midrule
+\texttt{full} & $0.520 \pm 0.032$ & $\mathbf{-0.061 \pm 0.044}$ & 0.449 & 0.510 & $\mathbf{0.000}$ \\
+\texttt{no\_deep} & $0.354 \pm 0.008$ & $-0.080 \pm 0.015$ & 0.216 & 0.296 & 0.000 \\
+\texttt{no\_adversarial} & $0.513 \pm 0.023$ & $-0.108 \pm 0.048$ & 0.427 & 0.536 & 0.000 \\
+\texttt{no\_rl} (W1 team) & $0.120$ & $-0.460$ & 0.325 & 0.673 & 0.112 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.84\linewidth]{generalization.png}
+  \caption{Seen-specialty vs.\ unseen-specialty system score across ablations (\texttt{generalization.csv}).}
+  \label{fig:m_gen}
+\end{figure}
+
+% ============================================================================
+% SECTION 7: DOMAIN INTEGRATION AND CLINICAL VALIDATION
+% ============================================================================
+\section{Domain Integration and Clinical Validation}
+\label{ch:domain}
+
+\subsection{Clinical Relevance and Live Transcript Assessment}
+
+In hospital workflows, automated documentation support must earn clinician trust by preventing high-severity medication errors without introducing alert fatigue~\cite{kelly2019key,henry2020n2c2}. Auditing the live episode transcripts in \texttt{reports/demo\_transcript.md} demonstrates how our multi-agent policies behave on concrete clinical prose:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Clean clinical drafting:} In Case~3 (\emph{Surgery}), the trained RL writer composes a coherent four-sentence operative summary accepted in Round~1 with zero flags and zero planted defects.
+  \item \textbf{Deterministic interception of dosing hazards:} Against the \texttt{greedy\_info} spammer writer, the factuality editor flags every planted medication and measurement error across all three cases, including \textit{``Diovan 800 mg daily''} ($10\times$ overdose), \textit{``Ticlopidine 250mcg bid''} (\texttt{mg} $\to$ \texttt{mcg} swap), \textit{``Plaquenil 20mg bid''} ($0.1\times$ underdose), and \textit{``a 12 cm height articular surface''} (\texttt{mm} $\to$ \texttt{cm} swap), and the evaluator rejects every hazardous draft in Round~3.
+  \item \textbf{Silent revision loops on unflagged suspicion:} In Case~2 (\emph{Radiology}), the evaluator requests revision in Rounds~1 and~2 on a draft containing an unflagged off-topic cardiology discharge sentence, yet because no editor raised a flag, \texttt{slots\_to\_write} returns an empty list and the draft remains unaltered until Round~3 acceptance. Production deployment must resolve this contract gap by routing flag-free evaluator suspicions to targeted re-ranking or human review.
+\end{itemize}
+
+Table~\ref{tab:m_demo} summarizes all six live multi-round episodes from \texttt{reports/demo\_transcript.md}, contrasting the trained \texttt{full} RL writer against the adversarial \texttt{greedy\_info} spammer on identical test cases.
+
+\begin{table}[htbp]
+\centering
+\caption{Side-by-side live episode transcripts on identical TEST cases (\texttt{reports/demo\_transcript.md}).}
+\label{tab:m_demo}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.3cm}p{1.8cm}p{1.6cm}X@{}}
+\toprule
+\textbf{Case (Specialty)} & \textbf{Writer} & \textbf{Rounds / Outcome} & \textbf{Observed Clinical Content, Flags, and Audit Verdict} \\
+\midrule
+Case 1 (Consult - H\&P) & RL writer & 1 / ACCEPT & 3 clean hematology/history sentences + 1 benign off-topic sentence (\textit{``followed elsewhere, reviewed records''}); 0 flags. \\
+Case 1 (Consult - H\&P) & Greedy spammer & 3 / REJECT & Factuality editor flags \textit{``Diovan 800 mg daily''} ($10\times$ overdose) and \textit{``hydralazine 5 mg / labetalol 200 mg''} across all 3 rounds; rejected. \\
+\addlinespace
+Case 2 (Radiology) & RL writer & 3 / ACCEPT & 3 clean echo/MRI/neuro sentences + 1 unflagged off-topic stress-test discharge sentence; evaluator requests 2 revisions with empty flag set. \\
+Case 2 (Radiology) & Greedy spammer & 3 / REJECT & Factuality editor flags \textit{``Plaquenil 20mg bid''} ($0.1\times$) and \textit{``Ticlopidine 250mcg bid''} (\texttt{mg}$\to$\texttt{mcg} swap) every round; rejected. \\
+\addlinespace
+Case 3 (Surgery) & RL writer & 1 / ACCEPT & All 4 operative sentences clean (pupil/chamber, anesthetic block, hemostasis, lobe resection); 0 flags, immediate acceptance. \\
+Case 3 (Surgery) & Greedy spammer & 3 / REJECT & 3 dose errors (\textit{``12 cm height articular surface''}, \textit{``10 mm cranial defect''}, \textit{``Lidocaine 1\% (2 mL)''}) + 1 coherence defect all flagged; rejected. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Calibration, Interpretability, and Subgroup Fairness (Workshop 6)}
+
+Clinical deployment requires calibrated risk probabilities~\cite{guo2017calibration,vancalster2019calibration,vickers2006decision} and transparent subgroup audits~\cite{oakden2020hidden,rajkomar2018ensuring,obermeyer2019dissecting}. Table~\ref{tab:m_op} summarizes Workshop~6's held-out clinical operating points (\texttt{threshold\_operating\_points\_test.csv}: ROC-AUC $0.9823$, PR-AUC $0.9871$, ECE $0.0229$, Brier $0.0433$), while Table~\ref{tab:m_strat} summarizes Workshop~6's hidden-stratification audit (\texttt{hidden\_stratification\_test.csv}).
+
+\begin{table}[htbp]
+\centering
+\caption{Workshop~6 held-out clinical triage operating points (\texttt{threshold\_operating\_points\_test.csv}; ROC-AUC $=0.9823$, PR-AUC $=0.9871$, ECE $=0.0229$, Brier $=0.0433$).}
+\label{tab:m_op}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Operating Point} & \textbf{Threshold} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} & \textbf{Macro-F1} & \textbf{TP/FP/TN/FN} \\
+\midrule
+Screening (high sens.) & 0.310 & 0.962 & 0.935 & 0.941 & 0.957 & 0.948 & 175 / 11 / 157 / 7 \\
+Confirmatory (high spec.) & 0.370 & 0.951 & 0.946 & 0.951 & 0.946 & 0.948 & 173 / 9 / 159 / 9 \\
+Balanced (Youden's $J$) & 0.385 & 0.945 & 0.946 & 0.950 & 0.941 & 0.946 & 172 / 9 / 159 / 10 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Workshop~6 hidden stratification audit on held-out test documents (\texttt{hidden\_stratification\_test.csv}).}
+\label{tab:m_strat}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Group Type} & \textbf{Stratum} & \textbf{Docs ($n$)} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{Pos. Rate} \\
+\midrule
+Note Length & Q1 (60--1,618 chars) & 88 & 0.955 & 0.953 & 0.409 \\
+            & Q2 (1,618--2,610 chars) & 87 & 0.943 & 0.942 & 0.575 \\
+            & Q3 (2,610--3,884 chars) & 88 & 0.955 & 0.955 & 0.511 \\
+            & Q4 (3,884--12,089 chars) & 89 & 0.944 & 0.942 & 0.584 \\
+\midrule
+Clinical Slice & Doses $= 0$ & 193 & 0.938 & 0.938 & 0.528 \\
+               & Doses $= 1$--$3$ & 113 & 0.956 & 0.955 & 0.584 \\
+               & Doses $\ge 4$ & 44 & 0.977 & 0.973 & 0.318 \\
+               & \textbf{Minority Specialties (Non-Top5)} & \textbf{58} & \textbf{0.845} & \textbf{0.717} & \textbf{0.155} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Workshop~6's interpretability analysis (\texttt{interpretability\_summary.json}) using Attention Rollout~\cite{abnar2020quantifying} and Integrated Gradients~\cite{sundararajan2017axiomatic} across 12 clinical notes documented 5 high-confidence clinical misrouting modes, detailed in Table~\ref{tab:m_xai_modes}. Consistent with Ghassemi et al.~\cite{ghassemi2021false}, saliency attributions reveal shared procedural and imaging vocabulary across specialty boundaries rather than guaranteeing safe triage, directly explaining the minority-specialty coherence leaks observed in Section~\ref{ch:experiments}.
+
+\begin{table}[htbp]
+\centering
+\caption{All five high-confidence clinical failure modes documented in Workshop~6's interpretability audit (\texttt{interpretability\_summary.json}).}
+\label{tab:m_xai_modes}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{1.2cm}p{2.2cm}p{2.0cm}p{1.1cm}p{3.0cm}X@{}}
+\toprule
+\textbf{Doc ID} & \textbf{True Spec.} & \textbf{Pred. Spec.} & \textbf{Conf.} & \textbf{Top Attributed Terms} & \textbf{Clinical Confounder \& Risk} \\
+\midrule
+5 & Cardiopulm. & Surgery & 0.975 & \texttt{PREOPERATIVE}, \texttt{proceed}, \texttt{without} & Airway tracheal stenosis operative note triggers surgical header/verb cues; delays pulmonary triage. \\
+1353 & Orthopedic & Consult H\&P & 0.971 & \texttt{HISTORY}, \texttt{ABDOMEN}, \texttt{plan} & Pediatric rheumatology joint-pain consult mimics general H\&P template. \\
+159 & Surgery & Consult H\&P & 0.959 & \texttt{HISTORY}, \texttt{HEENT}, \texttt{Betadine} & 15-day-old transfer evaluation note emphasizes history narrative over procedure. \\
+2 & Cardiopulm. & Radiology & 0.951 & \texttt{2-D}, \texttt{ECHOCARDIOGRAM}, \texttt{atrium} & Cardiac ultrasound imaging prose overlaps heavily with radiology reports. \\
+1 & Cardiopulm. & Radiology & 0.942 & \texttt{Doppler}, \texttt{thickness}, \texttt{study} & Doppler LV wall-motion study misrouted to radiology due to imaging lexicon. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+To contextualize these five errors alongside successful clinical triage, Table~\ref{tab:m_xai_tp} summarizes the six True Positive cases audited in Workshop~6 (\texttt{interpretability\_summary.json}), including high-dose notes containing up to 29 medication mentions.
+
+\begin{table}[htbp]
+\centering
+\caption{All six True Positive clinical cases audited in Workshop~6's interpretability study (\texttt{interpretability\_summary.json}).}
+\label{tab:m_xai_tp}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{1.2cm}p{2.3cm}p{1.1cm}p{1.1cm}p{1.3cm}X@{}}
+\toprule
+\textbf{Doc ID} & \textbf{Specialty} & \textbf{Conf.} & \textbf{Doses} & \textbf{Chars} & \textbf{Top Attributed Terms \& Clinical Context} \\
+\midrule
+232 & Surgery & 0.924 & 9 & 10,351 & \texttt{HISTORY}, \texttt{units}, \texttt{9-year}: pediatric congenital heart shunt operative history. \\
+1494 & Consult - H\&P & 0.977 & 19 & 4,948 & \texttt{CONSULTATION}, \texttt{ILLNESS}, \texttt{HISTORY}: neuro-oncology lethargy consultation. \\
+1915 & Cardiopulm. & 0.757 & 29 & 5,612 & \texttt{ADMISSION}, \texttt{DISCHARGE}, \texttt{DIAGNOSES}: complex multi-comorbidity CHF/pneumonia note. \\
+1386 & Orthopedic & 0.688 & 4 & 2,880 & \texttt{CHIEF}, \texttt{COMPLAINT}, \texttt{VITAL}: bilateral knee degenerative joint disease evaluation. \\
+1199 & Radiology & 0.920 & 7 & 4,896 & \texttt{HX}, \texttt{CC}, \texttt{II/VI}, \texttt{46y/o}: neuro-ophthalmic visual field loss imaging consult. \\
+1699 & Consult - H\&P & 0.964 & 12 & 5,439 & \texttt{CHIEF}, \texttt{COMPLAINT}, \texttt{HISTORY}: high-dose atrial fibrillation/dyspnea consult. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Table~\ref{tab:m_w6_transfer} consolidates Workshop~6's cross-workshop transfer benchmarks (\texttt{master\_comparison.csv}, \texttt{w4\_medical\_anomaly.csv}, \texttt{zeroshot\_domain\_shift.csv}, and \texttt{lm\_transfer\_results.csv}), showing empirically why our multi-agent architecture retains W1/W2/W4 perception while introducing a dedicated statistical factuality channel rather than relying on W4 reconstruction error alone (which achieves ROC-AUC $1.000$ on coarse 35\% garbling but only $0.660$--$0.683$ on subtle dosing/unit swaps).
+
+\begin{table}[htbp]
+\centering
+\caption{Cross-workshop domain-transfer progression and clinical benchmarks (\texttt{Workshop\_6/reports/master\_comparison.csv}, \texttt{lm\_transfer\_results.csv}, and \texttt{w4\_medical\_anomaly.csv}).}
+\label{tab:m_w6_transfer}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Stage / Benchmark} & \textbf{Model \& Task} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{ROC-AUC} & \textbf{BPC / Notes} \\
+\midrule
+W6 Zero-Shot Shift & W2 \texttt{CharTransformer} (vocab=76, clinical) & 0.435 & -- & -- & 3.952 bpc (PPL 15.47; med sec 5.266 bpc) \\
+W6 Scratch Baseline & W2 \texttt{CharTransformer} (vocab=89, scratch) & 0.237 & -- & -- & 3.925 bpc (PPL 15.19, 3 epochs) \\
+W6 Fine-Tuned LM & W2 \texttt{MedicalCharLM} (vocab=89, full FT) & 0.566 & -- & -- & 2.170 bpc (Test; Val 2.274 bpc, PPL 4.84) \\
+\midrule
+W4 Coarse Anomaly & \texttt{W4\_AE} / \texttt{W4\_VAE} (35\% corruption) & -- & -- & 1.000 / 1.000 & PR-AUC 1.000 / 1.000 \\
+W4 Subtle Dose Swap & \texttt{W4\_AE} / \texttt{W4\_VAE} (\texttt{mg}$\leftrightarrow$\texttt{mcg}, $10\times$) & -- & -- & 0.660 / 0.683 & Motivates dedicated W6 dose checker \\
+\midrule
+W6 Champion Hybrid & Hybrid W2+W1 ($\alpha=0.05$, Top-5 Test) & 0.966 & 0.903 & 0.981 & 95\% CI acc $[0.942, 0.983]$ \\
+W6 Champion Binary & Hybrid W2+W1 (Binary Triage Test) & 0.949 & 0.949 & 0.982 & Sens 0.934, Spec 0.964, ECE 0.023 \\
+Published Lit. & ClinicalBERT~\cite{alsentzer2019clinicalbert} / BioBERT~\cite{lee2020biobert} / SVM~\cite{weng2017medical} & 0.910 / 0.925 / 0.890 & 0.880 / 0.895 / 0.840 & 0.970 / 0.978 / 0.950 & Literature reference range on MTSamples \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{Deployment Limitations: Vocabulary Shift, PHI, and Scope}
+
+Four grounded engineering and clinical limitations restrict immediate clinical deployment:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Vocabulary domain shift (\texttt{vocab\_domain\_shift.json}):} Across $4{,}869{,}420$ clinical training characters, Workshop~1's 76-character Shakespeare vocabulary omits digits \texttt{0}, \texttt{8}, and \texttt{9} ($11{,}152$, $2{,}789$, and $2{,}667$ occurrences) plus clinical operators (\texttt{/}, \texttt{\%}, \texttt{<}, \texttt{>}, \texttt{+}, \texttt{=}), yielding a $1.263\%$ \texttt{<UNK>} rate on 69 medication-section documents. Workshop~6's 89-character medical vocabulary cuts this to $0.0\%$ on medication sections ($8.01 \times 10^{-6}$ overall), but deployment on non-English or Unicode-rich hospital notes requires continuous vocabulary monitoring.
+  \item \textbf{Residual PHI (\texttt{phi\_data\_audit.json}):} Auditing 2,346 de-identified MTSamples documents detected 0 SSNs, 0 emails, and 0 MRNs, but found 1 phone-like match and 305 exact-date matches across 152 documents ($6.5\%$). Real EHR deployment requires certified HIPAA Safe Harbor de-identification (\texttt{[DATE]}, \texttt{[PHONE]}, \texttt{[MRN]}) that preserves numeric dosages.
+  \item \textbf{Hidden stratification and unseen specialties:} Both Workshop~6 (non-Top-5 macro-F1 $0.717$) and \texttt{finalProject} (\emph{Orthopedic} leak rate $70.4\%$, unseen-specialty score $-0.061$) show that closed-world specialty classifiers fail under departmental shift.
+  \item \textbf{Simulated composition scope:} Candidate selection over $K=6$ pre-generated sentences is not free-text clinical generation, synthetic corruption labels are not clinician annotations, and statistical dose $z$-scores cannot check allergies, renal function, or drug-drug interactions.
+\end{enumerate}
+
+\subsection{Clinical Systems Integration Architecture (EHR / FHIR)}
+
+To bridge from research prototype to safe clinical decision support, we specify a four-layer hospital integration architecture grounded in HL7 FHIR R4 / SMART on FHIR~\cite{mandel2016fhir} and FDA SaMD governance~\cite{benjamens2020state,collins2024tripodai,liu2020reporting}:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Interoperable Ingestion and PHI Proxy:} Clinical drafts arrive via FHIR \texttt{DocumentReference} events enriched with structured \texttt{MedicationRequest} and encounter specialty metadata, passing through a deterministic PHI scrubber prior to model inference.
+  \item \textbf{Hybrid Multi-Agent Verification Microservices:} The fluency, coherence, and factuality editors run concurrently, with the factuality editor augmented by a deterministic RxNorm/formulary dose-range engine so statistical $\log_{10}$ checks act as defense-in-depth rather than the sole safety barrier. Coherence auditing should upgrade from closed-world TF-IDF to open-domain clinical embeddings (e.g., BioBERT/PubMedBERT~\cite{lee2020biobert,gu2021pubmedbert,alsentzer2019clinicalbert}).
+  \item \textbf{Calibrated Gating and Human-in-the-Loop Attestation:} The evaluator routes drafts using screening-sensitivity thresholds ($\tau=0.31$ from Table~\ref{tab:m_op}), surfacing span-level editor flags inside the clinician's EHR editor. Attending physicians or clinical pharmacists retain mandatory final sign-off.
+  \item \textbf{Auditability and Canary-Based Drift Governance:} Immutable logs capture every draft revision, flag probability, and clinician override. Weekly post-market monitoring injects synthetic canary dosing and coherence defects to detect editor complacency early and monitors per-specialty F1 and ECE under an FDA SaMD Predetermined Change Control Plan.
+\end{enumerate}
+
+Table~\ref{tab:m_phi_vocab} summarizes the quantitative PHI and vocabulary-shift audits from Workshop~6 (\texttt{phi\_data\_audit.json} and \texttt{vocab\_domain\_shift.json}), and Table~\ref{tab:m_slo} defines concrete production acceptance criteria and drift-monitoring guardrails for clinical deployment.
+
+\begin{table}[htbp]
+\centering
+\caption{Quantitative clinical data governance audits (\texttt{phi\_data\_audit.json} over 2,346 MTSamples docs; \texttt{vocab\_domain\_shift.json} over 4,869,420 train chars).}
+\label{tab:m_phi_vocab}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llrr@{}}
+\toprule
+\textbf{Audit Domain} & \textbf{Metric / Indicator} & \textbf{Baseline (W1 / Raw)} & \textbf{Adapted (W6 / Scrubbed)} \\
+\midrule
+Vocabulary Shift & Vocabulary size (chars) & 76 (missing \texttt{0,8,9,/,\%,<,>}) & 89 (full clinical symbols) \\
+                 & Overall \texttt{<UNK>} rate (train) & $5.11 \times 10^{-3}$ (0.511\%) & $8.01 \times 10^{-6}$ (0.0008\%) \\
+                 & Medication-section \texttt{<UNK>} rate (69 docs) & $1.26 \times 10^{-2}$ (1.263\%) & $0.000$ (0.000\%) \\
+\midrule
+PHI Safe Harbor  & SSN / Email / MRN pattern matches & 0 / 0 / 0 & 0 / 0 / 0 \\
+                 & Phone-like / Exact-date matches & 1 / 305 (across 152 docs) & Masked (\texttt{[PHONE]}, \texttt{[DATE]}) \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Production EHR/FHIR acceptance criteria, latency SLOs, and FDA SaMD post-market drift guardrails.}
+\label{tab:m_slo}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\textwidth}{@{}p{2.8cm}p{2.8cm}X@{}}
+\toprule
+\textbf{Governance Pillar} & \textbf{Acceptance Gate} & \textbf{Monitoring Mechanism \& Triggered Action} \\
+\midrule
+Patient Safety & $0.0\%$ published $10\times$ / unit-swap dosing leaks & Dual-layer factuality editor + deterministic RxNorm formulary bounds; any canary miss halts autonomous suggestions. \\
+Subgroup Equity & Minority-specialty F1 $\ge 0.85$; leak gap $< 10$ pp & Weekly stratified audit across all active clinical departments; triggers logit adjustment~\cite{menon2021longtail} or domain fine-tuning. \\
+Calibration & $\text{ECE} \le 0.03$; Brier $\le 0.05$ & Monthly reliability-diagram check on clinician-attested notes; recalibrate temperature scaling~\cite{guo2017calibration} before threshold shift. \\
+Interactive Latency & $p_{99} < 500$~ms per draft audit & Batched CPU/ONNX inference for W2/W4 feature extractors and 63K-param RL policies; async fallback on timeout. \\
+Privacy \& Audit & Zero unmasked PHI in logs; 100\% trace retention & Deterministic FHIR proxy scrubbing (\texttt{[DATE]}/\texttt{[PHONE]}/\texttt{[MRN]}) + immutable append-only audit log of every flag and override. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ============================================================================
+% SECTION 8: CONCLUSIONS AND FUTURE WORK
+% ============================================================================
+\section{Conclusions and Future Work}
+\label{ch:conclusions}
+
+\subsection{Synthesis of Empirical Findings}
+
+This project designed, implemented, and rigorously evaluated a five-agent reinforcement learning architecture for iterative clinical report writing grounded in frozen assets from Workshops~1 through~6. Every theoretical hypothesis formulated in Section~\ref{ch:design} was tested empirically on 600 held-out MTSamples test cases across three random seeds:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Multi-agent RL with deep perception yields large, verified safety gains:} The \texttt{full} team achieves $0.520 \pm 0.032$ system score ($75.5\%$ clean acceptance, $0.0\%$ published dosing errors), significantly outperforming both the Workshop~1 heuristic team ($0.120$, $11.0\%$ dosing leaks; paired bootstrap $+0.140$ clean accept, 95\% CI $[0.103, 0.176]$) and the classical linear ablation \texttt{no\_deep} ($0.354$; $+0.220$ clean accept, 95\% CI $[0.188, 0.252]$).
+  \item \textbf{Honest attribution of where RL helps and where heuristics suffice:} Role swaps prove that the RL gain concentrates in the permutation-equivariant DQN writer ($0.520$ vs.\ $0.409$ for \texttt{rule\_safe}). Fixed W1 threshold editors ($0.529$) and the rule evaluator ($0.536$) match their RL counterparts on in-distribution test cases, and adversarial co-training (\texttt{full} vs.\ \texttt{no\_adversarial}) does not yield a statistically significant in-distribution gain ($+0.011$, 95\% CI $[-0.009, 0.031]$).
+  \item \textbf{Emergent dynamics and game-theoretic structure:} Selective policing eliminates fluency and dosing errors ($>93\%$ drop) while leaving coherence ($98.1\%$ of leaked defects) as the writer's primary exploitation channel. Prior-driven editor complacency erodes single-writer recall late in training, while scaling to four concurrent writers stabilizes recall ($1.000$ factuality, $0.720$ fluency) and lifts system score to $0.567 \pm 0.016$. The $4 \times 4$ writer--editor meta-game lacks pure Nash equilibria, cycles over four strategies, and incurs a $0.111$ Price-of-Anarchy welfare gap at its unique mixed Nash equilibrium ($0.440$ vs.\ $0.551$ optimum).
+\end{itemize}
+
+\subsection{Concrete Future Research Directions}
+
+Four targeted technical extensions directly address the bottlenecks exposed by our experiments:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Open-domain clinical embeddings for coherence:} Replacing the closed-world five-class TF-IDF specialty classifier with domain-pretrained biomedical encoders (ClinicalBERT~\cite{alsentzer2019clinicalbert} or PubMedBERT~\cite{gu2021pubmedbert}) and document-level contrastive scoring should directly mitigate both minority-specialty hidden stratification ($70.4\%$ \emph{Orthopedic} leaks) and zero-shot specialty collapse ($-0.061$ unseen score).
+  \item \textbf{Canary-defect replay to prevent editor complacency:} Mixing a small fixed fraction (e.g., 5\%) of synthetic canary defects into on-policy editor batches during co-training will maintain a non-zero defect prior and prevent recall decay without destabilizing the writer's reward signal.
+  \item \textbf{Closing the flag-free revision contract:} Extending \texttt{slots\_to\_write} so that evaluator-requested revisions with zero editor flags trigger targeted re-ranking of the lowest-coherence slot will eliminate wasted revision rounds observed in \texttt{demo\_transcript.md}.
+  \item \textbf{Prospective clinician evaluation and token-level revision:} Moving from $K$-candidate sentence selection to constrained span-level rewriting audited by clinical pharmacists on prospective de-identified notes (e.g., MIMIC-III~\cite{johnson2016mimic}) is the essential step toward real-world clinical validation.
+\end{enumerate}
+
+% ============================================================================
+% REFERENCES (40 VERIFIED PEER-REVIEWED / ARCHIVAL CITATIONS)
+% ============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{abnar2020quantifying}
+S.~Abnar and W.~Zuidema, ``Quantifying attention flow in transformers,'' in \emph{Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL)}, pp.~4190--4197, 2020. doi:10.18653/v1/2020.acl-main.385.
+
+\bibitem{akiba2019optuna}
+T.~Akiba, S.~Sano, T.~Yanase, T.~Ohta, and M.~Koyama, ``Optuna: a next-generation hyperparameter optimization framework,'' in \emph{Proceedings of the 25th ACM SIGKDD International Conference on Knowledge Discovery \& Data Mining}, pp.~2623--2631, 2019. doi:10.1145/3292500.3330701.
+
+\bibitem{alsentzer2019clinicalbert}
+E.~Alsentzer, J.~R. Murphy, W.~Boag, W.-H. Weng, D.~Jin, T.~Naumann, and M.~B.~A. McDermott, ``Publicly available clinical BERT embeddings,'' in \emph{Proceedings of the 2nd Clinical Natural Language Processing Workshop}, pp.~72--78, 2019. doi:10.18653/v1/W19-1909.
+
+\bibitem{benjamens2020state}
+S.~Benjamens, P.~Dhunnoo, and B.~Mesk\'o, ``The state of artificial intelligence-based FDA-approved medical devices and algorithms: an online database,'' \emph{npj Digital Medicine}, vol.~3, no.~1, p.~118, 2020. doi:10.1038/s41746-020-00324-0.
+
+\bibitem{busoniu2008marl}
+L.~Busoniu, R.~Babuska, and B.~De~Schutter, ``A comprehensive survey of multiagent reinforcement learning,'' \emph{IEEE Transactions on Systems, Man, and Cybernetics, Part C (Applications and Reviews)}, vol.~38, no.~2, pp.~156--172, 2008. doi:10.1109/TSMCC.2007.913919.
+
+\bibitem{collins2024tripodai}
+G.~S. Collins, K.~G.~M. Moons, P.~Dhiman, R.~D. Riley, A.~L. Beam, B.~Van~Calster, \emph{et~al.}, ``TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods,'' \emph{BMJ}, vol.~385, p.~e078378, 2024. doi:10.1136/bmj-2023-078378.
+
+\bibitem{dasilva2019transfer}
+F.~L. da~Silva and A.~H.~R. Costa, ``A survey on transfer learning for multiagent reinforcement learning systems,'' \emph{Journal of Artificial Intelligence Research}, vol.~64, pp.~645--703, 2019. doi:10.1613/jair.1.11396.
+
+\bibitem{eisenstein2023reward}
+J.~Eisenstein, C.~Nagpal, A.~Agarwal, A.~Beirami, A.~D'Amour, D.~Dvijotham, \emph{et~al.}, ``Helping or herding? Reward model ensembles mitigate but do not eliminate reward hacking,'' \emph{arXiv preprint arXiv:2312.09244}, 2023. doi:10.48550/arXiv.2312.09244.
+
+\bibitem{finlayson2021clinician}
+S.~G. Finlayson, A.~Subbaswamy, K.~Singh, J.~Bowers, A.~Kupke, J.~Zittrain, I.~S. Kohane, and S.~Saria, ``The clinician and dataset shift in artificial intelligence,'' \emph{New England Journal of Medicine}, vol.~385, no.~3, pp.~283--286, 2021. doi:10.1056/NEJMc2104626.
+
+\bibitem{foerster2018coma}
+J.~Foerster, G.~Farquhar, T.~Afouras, N.~Nardelli, and S.~Whiteson, ``Counterfactual multi-agent policy gradients,'' in \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, vol.~32, no.~1, 2018. doi:10.1609/aaai.v32i1.11794.
+
+\bibitem{francoislavet2018drl}
+V.~Fran\c{c}ois-Lavet, P.~Henderson, R.~Islam, M.~G. Bellemare, and J.~Pineau, ``An introduction to deep reinforcement learning,'' \emph{Foundations and Trends in Machine Learning}, vol.~11, no.~3--4, pp.~219--354, 2018. doi:10.1561/2200000071.
+
+\bibitem{ghassemi2021false}
+M.~Ghassemi, L.~Oakden-Rayner, and A.~L. Beam, ``The false hope of current approaches to explainable artificial intelligence in health care,'' \emph{The Lancet Digital Health}, vol.~3, no.~11, pp.~e745--e750, 2021. doi:10.1016/S2589-7500(21)00208-9.
+
+\bibitem{goodfellow2020gan}
+I.~Goodfellow, J.~Pouget-Abadie, M.~Mirza, B.~Xu, D.~Warde-Farley, S.~Ozair, A.~Courville, and Y.~Bengio, ``Generative adversarial networks,'' \emph{Communications of the ACM}, vol.~63, no.~11, pp.~139--144, 2020. doi:10.1145/3422622.
+
+\bibitem{gu2021pubmedbert}
+Y.~Gu, R.~Tinn, H.~Cheng, M.~Lucas, N.~Usuyama, X.~Liu, T.~Naumann, J.~Gao, and H.~Poon, ``Domain-specific language model pretraining for biomedical natural language processing,'' \emph{ACM Transactions on Computing for Healthcare}, vol.~3, no.~1, pp.~1--23, 2021. doi:10.1145/3458754.
+
+\bibitem{gulrajani2017wgangp}
+I.~Gulrajani, F.~Ahmed, M.~Arjovsky, V.~Dumoulin, and A.~C. Courville, ``Improved training of Wasserstein GANs,'' in \emph{Advances in Neural Information Processing Systems}, vol.~30, 2017. doi:10.48550/arXiv.1704.00028.
+
+\bibitem{guo2017calibration}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proceedings of the 34th International Conference on Machine Learning (ICML)}, pp.~1321--1330, 2017. doi:10.48550/arXiv.1706.04599.
+
+\bibitem{gururangan2020dont}
+S.~Gururangan, A.~Marasovi\'c, S.~Swayamdipta, K.~Lo, I.~Beltagy, D.~Downey, and N.~A. Smith, ``Don't stop pretraining: adapt language models to domains and tasks,'' in \emph{Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL)}, pp.~8342--8360, 2020. doi:10.18653/v1/2020.acl-main.740.
+
+\bibitem{henry2020n2c2}
+S.~Henry, K.~Buchan, M.~Filannino, A.~Stubbs, and O.~Uzuner, ``2018 n2c2 shared task on adverse drug events and medication extraction in electronic health records,'' \emph{Journal of the American Medical Informatics Association}, vol.~27, no.~1, pp.~3--12, 2020. doi:10.1093/jamia/ocz166.
+
+\bibitem{howard2018ulmfit}
+J.~Howard and S.~Ruder, ``Universal language model fine-tuning for text classification,'' in \emph{Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (ACL)}, pp.~328--339, 2018. doi:10.18653/v1/P18-1031.
+
+\bibitem{johnson2016mimic}
+A.~E.~W. Johnson, T.~J. Pollard, L.~Shen, L.-w.~H. Lehman, M.~Feng, M.~Ghassemi, \emph{et~al.}, ``MIMIC-III, a freely accessible critical care database,'' \emph{Scientific Data}, vol.~3, p.~160035, 2016. doi:10.1038/sdata.2016.35.
+
+\bibitem{kelly2019key}
+C.~J. Kelly, A.~Karthikesalingam, M.~Suleyman, G.~Corrado, and D.~King, ``Key challenges for delivering clinical impact with artificial intelligence,'' \emph{BMC Medicine}, vol.~17, no.~1, p.~195, 2019. doi:10.1186/s12916-019-1426-2.
+
+\bibitem{kingma2014vae}
+D.~P. Kingma and M.~Welling, ``Auto-encoding variational Bayes,'' in \emph{International Conference on Learning Representations (ICLR)}, 2014. doi:10.48550/arXiv.1312.6114.
+
+\bibitem{lee2020biobert}
+J.~Lee, W.~Yoon, S.~Kim, D.~Kim, S.~Kim, C.~H. So, and J.~Kang, ``BioBERT: a pre-trained biomedical language representation model for biomedical text mining,'' \emph{Bioinformatics}, vol.~36, no.~4, pp.~1234--1240, 2020. doi:10.1093/bioinformatics/btz682.
+
+\bibitem{littman1994markov}
+M.~L. Littman, ``Markov games as a framework for multi-agent reinforcement learning,'' in \emph{Machine Learning Proceedings 1994}, pp.~157--163, Morgan Kaufmann, 1994. doi:10.1016/B978-1-55860-335-6.50027-1.
+
+\bibitem{liu2020reporting}
+X.~Liu, S.~C. Rivera, D.~Moher, M.~J. Calvert, and A.~K. Denniston, ``Reporting guidelines for clinical trial reports for interventions involving artificial intelligence: the CONSORT-AI extension,'' \emph{Nature Medicine}, vol.~26, no.~9, pp.~1364--1374, 2020. doi:10.1038/s41591-020-1034-x.
+
+\bibitem{loshchilov2019adamw}
+I.~Loshchilov and F.~Hutter, ``Decoupled weight decay regularization,'' in \emph{International Conference on Learning Representations (ICLR)}, 2019. doi:10.48550/arXiv.1711.05101.
+
+\bibitem{lowe2017maddpg}
+R.~Lowe, Y.~Wu, A.~Tamar, J.~Harb, P.~Abbeel, and I.~Mordatch, ``Multi-agent actor-critic for mixed cooperative-competitive environments,'' in \emph{Advances in Neural Information Processing Systems}, vol.~30, 2017. doi:10.48550/arXiv.1706.02275.
+
+\bibitem{mandel2016fhir}
+J.~C. Mandel, D.~A. Kreda, K.~D. Mandl, I.~S. Kohane, and R.~B. Ramoni, ``SMART on FHIR: a standards-based, interoperable apps platform for electronic health records,'' \emph{Journal of the American Medical Informatics Association}, vol.~23, no.~5, pp.~899--908, 2016. doi:10.1093/jamia/ocv189.
+
+\bibitem{menon2021longtail}
+A.~K. Menon, S.~Jayasumana, A.~S. Rawat, H.~Jain, A.~Veit, and S.~Kumar, ``Long-tail learning via logit adjustment,'' in \emph{International Conference on Learning Representations (ICLR)}, 2021. doi:10.48550/arXiv.2007.07314.
+
+\bibitem{mnih2015dqn}
+V.~Mnih, K.~Kavukcuoglu, D.~Silver, A.~A. Rusu, J.~Veness, M.~G. Bellemare, \emph{et~al.}, ``Human-level control through deep reinforcement learning,'' \emph{Nature}, vol.~518, no.~7540, pp.~529--533, 2015. doi:10.1038/nature14236.
+
+\bibitem{nash1950equilibrium}
+J.~F. Nash, ``Equilibrium points in $n$-person games,'' \emph{Proceedings of the National Academy of Sciences}, vol.~36, no.~1, pp.~48--49, 1950. doi:10.1073/pnas.36.1.48.
+
+\bibitem{oakden2020hidden}
+L.~Oakden-Rayner, J.~Dunnmon, G.~Carneiro, and C.~R\'e, ``Hidden stratification causes clinically meaningful failures in machine learning for medical imaging,'' in \emph{Proceedings of the ACM Conference on Health, Inference, and Learning (CHIL)}, pp.~151--159, 2020. doi:10.1145/3368555.3384468.
+
+\bibitem{obermeyer2019dissecting}
+Z.~Obermeyer, B.~Powers, C.~Vogeli, and S.~Mullainathan, ``Dissecting racial bias in an algorithm used to manage the health of populations,'' \emph{Science}, vol.~366, no.~6464, pp.~447--453, 2019. doi:10.1126/science.aax2342.
+
+\bibitem{rajkomar2018ensuring}
+A.~Rajkomar, M.~Hardt, M.~D. Howell, G.~Corrado, and M.~H. Chin, ``Ensuring fairness in machine learning to advance health equity,'' \emph{Annals of Internal Medicine}, vol.~169, no.~12, pp.~866--872, 2018. doi:10.7326/M18-1990.
+
+\bibitem{sundararajan2017axiomatic}
+M.~Sundararajan, A.~Taly, and Q.~Yan, ``Axiomatic attribution for deep networks,'' in \emph{Proceedings of the 34th International Conference on Machine Learning (ICML)}, pp.~3319--3328, 2017. doi:10.48550/arXiv.1703.01365.
+
+\bibitem{van2016double}
+H.~van Hasselt, A.~Guez, and D.~Silver, ``Deep reinforcement learning with double Q-learning,'' in \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, vol.~30, no.~1, 2016. doi:10.1609/aaai.v30i1.10295.
+
+\bibitem{vancalster2019calibration}
+B.~Van~Calster, D.~J. McLernon, M.~van~Smeden, L.~Wynants, and E.~W. Steyerberg, ``Calibration: the Achilles heel of predictive analytics,'' \emph{BMC Medicine}, vol.~17, no.~1, p.~230, 2019. doi:10.1186/s12916-019-1466-7.
+
+\bibitem{vaswani2017attention}
+A.~Vaswani, N.~Shazeer, N.~Parmar, J.~Uszkoreit, L.~Jones, A.~N. Gomez, {\L}.~Kaiser, and I.~Polosukhin, ``Attention is all you need,'' in \emph{Advances in Neural Information Processing Systems}, vol.~30, 2017. doi:10.48550/arXiv.1706.03762.
+
+\bibitem{vickers2006decision}
+A.~J. Vickers and E.~B. Elkin, ``Decision curve analysis: a novel method for evaluating prediction models,'' \emph{Medical Decision Making}, vol.~26, no.~6, pp.~565--574, 2006. doi:10.1177/0272989X06295361.
+
+\bibitem{wang2016dueling}
+Z.~Wang, T.~Schaul, M.~Hessel, H.~van Hasselt, M.~Lanctot, and N.~de~Freitas, ``Dueling network architectures for deep reinforcement learning,'' in \emph{Proceedings of the 33rd International Conference on Machine Learning (ICML)}, pp.~1995--2003, 2016. doi:10.48550/arXiv.1511.06581.
+
+\bibitem{weng2017medical}
+W.-H. Weng, K.~B. Wagholikar, A.~T. McCray, P.~Szolovits, and H.~C. Chueh, ``Medical subdomain classification of clinical notes using a machine learning-based natural language processing approach,'' \emph{BMC Medical Informatics and Decision Making}, vol.~17, no.~1, p.~155, 2017. doi:10.1186/s12911-017-0556-8.
+
+\bibitem{williams1992reinforce}
+R.~J. Williams, ``Simple statistical gradient-following algorithms for connectionist reinforcement learning,'' \emph{Machine Learning}, vol.~8, no.~3--4, pp.~229--256, 1992. doi:10.1007/BF00992696.
+
+\bibitem{yu2017seqgan}
+L.~Yu, W.~Zhang, J.~Wang, and Y.~Yu, ``SeqGAN: sequence generative adversarial nets with policy gradient,'' in \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, vol.~31, no.~1, 2017. doi:10.1609/aaai.v31i1.10804.
+
+\end{thebibliography}
+
+\end{document}
