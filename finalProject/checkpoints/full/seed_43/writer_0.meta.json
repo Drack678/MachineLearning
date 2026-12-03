@@ -1,0 +1,8 @@
+{
+  "experiment": "full",
+  "seed": 43,
+  "episode": 3500,
+  "val_system_score": 0.52,
+  "agent": "writer",
+  "index": 0
+}

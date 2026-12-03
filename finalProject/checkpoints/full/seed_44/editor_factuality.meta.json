@@ -1,0 +1,7 @@
+{
+  "experiment": "full",
+  "seed": 44,
+  "episode": 1000,
+  "val_system_score": 0.5774999999999999,
+  "agent": "editor_factuality"
+}

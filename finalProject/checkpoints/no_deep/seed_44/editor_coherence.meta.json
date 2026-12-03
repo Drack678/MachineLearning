@@ -1,0 +1,7 @@
+{
+  "experiment": "no_deep",
+  "seed": 44,
+  "episode": 4000,
+  "val_system_score": 0.28,
+  "agent": "editor_coherence"
+}

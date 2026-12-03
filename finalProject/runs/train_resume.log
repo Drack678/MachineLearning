@@ -1,0 +1,19 @@
+[20:39:15] device: CPU | train bank 42982 candidates | val bank 10040
+[20:40:26] [scale_writers_4 s43] ep 500/4000 eps=0.76 val score=0.501 clean_acc=0.743 leak=0.242 info=0.427
+[20:41:05] [scale_writers_4 s43] ep 1000/4000 eps=0.53 val score=0.506 clean_acc=0.734 leak=0.228 info=0.437
+[20:41:42] [scale_writers_4 s43] ep 1500/4000 eps=0.29 val score=0.527 clean_acc=0.741 leak=0.214 info=0.431
+[20:42:19] [scale_writers_4 s43] ep 2000/4000 eps=0.05 val score=0.508 clean_acc=0.710 leak=0.202 info=0.437
+[20:42:54] [scale_writers_4 s43] ep 2500/4000 eps=0.05 val score=0.523 clean_acc=0.739 leak=0.216 info=0.433
+[20:43:30] [scale_writers_4 s43] ep 3000/4000 eps=0.05 val score=0.500 clean_acc=0.716 leak=0.216 info=0.444
+[20:44:08] [scale_writers_4 s43] ep 3500/4000 eps=0.05 val score=0.541 clean_acc=0.734 leak=0.193 info=0.437
+[20:44:49] [scale_writers_4 s43] ep 4000/4000 eps=0.05 val score=0.569 clean_acc=0.763 leak=0.194 info=0.434
+[20:44:49] [scale_writers_4 s43] best val score 0.569 @ep 4000 (5.5 min)
+[20:45:50] [scale_writers_4 s44] ep 500/4000 eps=0.76 val score=0.514 clean_acc=0.738 leak=0.224 info=0.428
+[20:46:31] [scale_writers_4 s44] ep 1000/4000 eps=0.53 val score=0.491 clean_acc=0.733 leak=0.242 info=0.431
+[20:47:12] [scale_writers_4 s44] ep 1500/4000 eps=0.29 val score=0.526 clean_acc=0.750 leak=0.224 info=0.436
+[20:47:54] [scale_writers_4 s44] ep 2000/4000 eps=0.05 val score=0.558 clean_acc=0.760 leak=0.202 info=0.438
+[20:48:37] [scale_writers_4 s44] ep 2500/4000 eps=0.05 val score=0.537 clean_acc=0.739 leak=0.203 info=0.439
+[20:49:13] [scale_writers_4 s44] ep 3000/4000 eps=0.05 val score=0.485 clean_acc=0.713 leak=0.228 info=0.437
+[20:49:49] [scale_writers_4 s44] ep 3500/4000 eps=0.05 val score=0.479 clean_acc=0.711 leak=0.233 info=0.442
+[20:50:27] [scale_writers_4 s44] ep 4000/4000 eps=0.05 val score=0.547 clean_acc=0.747 leak=0.199 info=0.433
+[20:50:27] [scale_writers_4 s44] best val score 0.558 @ep 2000 (5.62 min)

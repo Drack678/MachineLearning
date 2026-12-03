@@ -1,0 +1,8 @@
+# Same rules as the repository (../pyproject.toml) with a wider line limit for this project.
+extend = "../pyproject.toml"
+line-length = 120
+
+[lint.per-file-ignores]
+# epsilon-greedy exploration and sampling: not cryptographic randomness
+"src/agents/learners.py" = ["S311"]
+"tests/*" = ["S101", "S311"]

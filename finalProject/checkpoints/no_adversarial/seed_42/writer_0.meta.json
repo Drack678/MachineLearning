@@ -1,0 +1,8 @@
+{
+  "experiment": "no_adversarial",
+  "seed": 42,
+  "episode": 3000,
+  "val_system_score": 0.5175,
+  "agent": "writer",
+  "index": 0
+}

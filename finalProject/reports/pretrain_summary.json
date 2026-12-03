@@ -1,0 +1,478 @@
+{
+  "lm_history": [
+    {
+      "step": 100,
+      "train_bpc": 3.873848672791661,
+      "val_bpc": 3.7848273570173556
+    },
+    {
+      "step": 200,
+      "train_bpc": 3.5781675002957773,
+      "val_bpc": 3.5342420993695107
+    },
+    {
+      "step": 300,
+      "train_bpc": 3.546592173527969,
+      "val_bpc": 3.487961568022329
+    },
+    {
+      "step": 400,
+      "train_bpc": 3.4244322086895127,
+      "val_bpc": 3.378325379819702
+    },
+    {
+      "step": 500,
+      "train_bpc": 3.2995442550430703,
+      "val_bpc": 3.2093324753594925
+    },
+    {
+      "step": 600,
+      "train_bpc": 3.14384251380684,
+      "val_bpc": 3.0801865752429887
+    },
+    {
+      "step": 700,
+      "train_bpc": 3.1424226250413168,
+      "val_bpc": 2.9634798362980903
+    },
+    {
+      "step": 800,
+      "train_bpc": 3.1064084260547395,
+      "val_bpc": 2.927300190001383
+    },
+    {
+      "step": 900,
+      "train_bpc": 2.962597565299164,
+      "val_bpc": 2.827420921547505
+    },
+    {
+      "step": 1000,
+      "train_bpc": 2.9216533116429537,
+      "val_bpc": 2.7206795453242014
+    },
+    {
+      "step": 1100,
+      "train_bpc": 2.904675528315079,
+      "val_bpc": 2.684773179459715
+    },
+    {
+      "step": 1200,
+      "train_bpc": 2.8712938677652584,
+      "val_bpc": 2.6163170331276318
+    },
+    {
+      "step": 1300,
+      "train_bpc": 2.822599731895868,
+      "val_bpc": 2.6026413166963227
+    },
+    {
+      "step": 1400,
+      "train_bpc": 2.796782900226899,
+      "val_bpc": 2.54681867193132
+    },
+    {
+      "step": 1500,
+      "train_bpc": 2.6952637771970447,
+      "val_bpc": 2.538336487590766
+    },
+    {
+      "step": 1600,
+      "train_bpc": 2.7797292725499942,
+      "val_bpc": 2.561887103869316
+    },
+    {
+      "step": 1700,
+      "train_bpc": 2.7116805531178048,
+      "val_bpc": 2.4936074117370177
+    },
+    {
+      "step": 1800,
+      "train_bpc": 2.712265810078691,
+      "val_bpc": 2.5134418268957237
+    },
+    {
+      "step": 1900,
+      "train_bpc": 2.7322350596356735,
+      "val_bpc": 2.4511885788323093
+    },
+    {
+      "step": 2000,
+      "train_bpc": 2.66005738072157,
+      "val_bpc": 2.523037426917963
+    }
+  ],
+  "ae_history": [
+    {
+      "step": 100,
+      "train_ce": 2.8814337253570557,
+      "val_ce": 2.9354333877563477
+    },
+    {
+      "step": 200,
+      "train_ce": 2.852199077606201,
+      "val_ce": 2.8391315937042236
+    },
+    {
+      "step": 300,
+      "train_ce": 2.7376673221588135,
+      "val_ce": 2.7879350185394287
+    },
+    {
+      "step": 400,
+      "train_ce": 2.681555986404419,
+      "val_ce": 2.7525901794433594
+    },
+    {
+      "step": 500,
+      "train_ce": 2.6734726428985596,
+      "val_ce": 2.7369980812072754
+    },
+    {
+      "step": 600,
+      "train_ce": 2.635831117630005,
+      "val_ce": 2.7047386169433594
+    },
+    {
+      "step": 700,
+      "train_ce": 2.570375919342041,
+      "val_ce": 2.665687084197998
+    },
+    {
+      "step": 800,
+      "train_ce": 2.5740368366241455,
+      "val_ce": 2.6314172744750977
+    },
+    {
+      "step": 900,
+      "train_ce": 2.4805660247802734,
+      "val_ce": 2.5773136615753174
+    },
+    {
+      "step": 1000,
+      "train_ce": 2.499784231185913,
+      "val_ce": 2.542349338531494
+    },
+    {
+      "step": 1100,
+      "train_ce": 2.4292163848876953,
+      "val_ce": 2.473559856414795
+    },
+    {
+      "step": 1200,
+      "train_ce": 2.373884916305542,
+      "val_ce": 2.4083194732666016
+    },
+    {
+      "step": 1300,
+      "train_ce": 2.3614747524261475,
+      "val_ce": 2.3582916259765625
+    },
+    {
+      "step": 1400,
+      "train_ce": 2.342613458633423,
+      "val_ce": 2.2815375328063965
+    },
+    {
+      "step": 1500,
+      "train_ce": 2.2172908782958984,
+      "val_ce": 2.2279202938079834
+    },
+    {
+      "step": 1600,
+      "train_ce": 2.2027010917663574,
+      "val_ce": 2.190349578857422
+    },
+    {
+      "step": 1700,
+      "train_ce": 2.25911021232605,
+      "val_ce": 2.160435914993286
+    },
+    {
+      "step": 1800,
+      "train_ce": 2.0694291591644287,
+      "val_ce": 2.141963005065918
+    },
+    {
+      "step": 1900,
+      "train_ce": 2.1492106914520264,
+      "val_ce": 2.130842685699463
+    },
+    {
+      "step": 2000,
+      "train_ce": 2.125455141067505,
+      "val_ce": 2.1246256828308105
+    }
+  ],
+  "banks": {
+    "train": {
+      "size_by_source": {
+        "real": 36991,
+        "lm": 2000,
+        "typo": 2000,
+        "dose": 1991
+      },
+      "mean_info_by_source": {
+        "dose": 0.6470000147819519,
+        "lm": 0.3700000047683716,
+        "real": 0.3499999940395355,
+        "typo": 0.34599998593330383
+      },
+      "mean_lm_nll_by_source": {
+        "dose": 2.055000066757202,
+        "lm": 2.068000078201294,
+        "real": 1.8170000314712524,
+        "typo": 2.203000068664551
+      },
+      "mean_oov_rate_by_source": {
+        "dose": 0.013000000268220901,
+        "lm": 0.492000013589859,
+        "real": 0.012000000104308128,
+        "typo": 0.32100000977516174
+      },
+      "examples": {
+        "real": [
+          "Left atrial enlargement with left atrial diameter of 4.7 cm.",
+          "Normal size right and left ventricle.",
+          "Normal LV systolic function with left ventricular ejection fraction of 51%.",
+          "Normal LV diastolic function."
+        ],
+        "lm": [
+          "Working unders adn the entroum on left on wyll the beall the pit, ce rmobsilatin the to the patient alsing remod.",
+          "All instrument was then bak of then inced.",
+          "The patient eanth tipas left. Ilurar-procide well histinng.",
+          "Dissection. And graterion whut pain."
+        ],
+        "typo": [
+          "TThe patient aws taken to the operating room and theree was paced suipne on the operaating room table.",
+          "Dorsal pedal pulses re 1/4.",
+          "Inlude Protonix IV, half-normal slaine at 125 mL an hour, D5W with 3 ounces of bicarbonate at 150 mLL an hour.",
+          "Normla quadriceps and paetllar tendons."
+        ],
+        "dose": [
+          "Left atrial enlargement with left atrial diameter of 47 cm.",
+          "Normal LV systolic function with left ventricular ejection fraction of 510%.",
+          "PA systolic pressure is 3.6 mmHg.",
+          "The neck was then infiltrated with 10% Xylocaine and 1000 epinephrine."
+        ]
+      }
+    },
+    "val": {
+      "size_by_source": {
+        "real": 7732,
+        "lm": 500,
+        "typo": 500,
+        "typo_subtle": 500,
+        "dose": 404,
+        "dose_subtle": 404
+      },
+      "mean_info_by_source": {
+        "dose": 0.6620000004768372,
+        "dose_subtle": 0.6620000004768372,
+        "lm": 0.375,
+        "real": 0.35499998927116394,
+        "typo": 0.36000001430511475,
+        "typo_subtle": 0.3370000123977661
+      },
+      "mean_lm_nll_by_source": {
+        "dose": 2.0250000953674316,
+        "dose_subtle": 2.0209999084472656,
+        "lm": 2.0910000801086426,
+        "real": 1.8229999542236328,
+        "typo": 2.197999954223633,
+        "typo_subtle": 1.9919999837875366
+      },
+      "mean_oov_rate_by_source": {
+        "dose": 0.028999999165534973,
+        "dose_subtle": 0.028999999165534973,
+        "lm": 0.4959999918937683,
+        "real": 0.027000000700354576,
+        "typo": 0.34700000286102295,
+        "typo_subtle": 0.18000000715255737
+      },
+      "examples": {
+        "real": [
+          "The left ventricular cavity size and wall thickness appear normal.",
+          "The wall motion and left ventricular systolic function appears hyperdynamic with estimated ejection fraction of 70% to 75%.",
+          "There is near-cavity obliteration seen.",
+          "The left atrium appears mildly dilated."
+        ],
+        "lm": [
+          "At this backut dractionis. Felanion femu stroper.",
+          "After sterilequed from incch dight 184.5.",
+          "Remote lacunaricsion of dessment, ight use as a red staatical hemove diveuatiod.",
+          "We secured it 4.asp ympreficatinpripted RRE."
+        ],
+        "typo": [
+          "Urinalysis with posiive nittrite, 5 to 10 wbc's, and 2+ batceria.",
+          "oVlvuxsu oy adhesions have been considered.",
+          "HX: A 5 y/o byo admited 10/17/92.",
+          "Ocne this was done, a two 5-0 Vicryl deep sutures wwere placed in the blans to rotate the glans and alloww for ehmostasis."
+        ],
+        "dose": [
+          "The wall motion and left ventricular systolic function appears hyperdynamic with estimated ejection fraction of 70% to 7.5%.",
+          "Estimated pulmonary artery systolic pressure is 4.9 mmHg.",
+          "Estimated right atrial pressure of 100 mmHg.",
+          "Ejection fraction estimated around 600%."
+        ],
+        "typo_subtle": [
+          "Cognitive Assessmedt: Cognitively, he si alert and oriented to person and year only.",
+          "Normal appearance o fthe tricuspid and mitral valves.",
+          "Attention was then diected over to the left tonsil in which a qimilar prqcedure was performed.",
+          "She says sh eknows when she has to void."
+        ],
+        "dose_subtle": [
+          "The wall motion and left ventricular systolic function appears hyperdynamic with estimated ejection fraction of 70% to 37.5%.",
+          "Estimated pulmonary artery systolic pressure is 24.5 mmHg.",
+          "Estimated right atrial pressure of 20 mmHg.",
+          "Ejection fraction estimated around 30%."
+        ]
+      }
+    },
+    "test": {
+      "size_by_source": {
+        "real": 7795,
+        "lm": 500,
+        "typo": 500,
+        "typo_subtle": 500,
+        "dose": 464,
+        "dose_subtle": 464
+      },
+      "mean_info_by_source": {
+        "dose": 0.6449999809265137,
+        "dose_subtle": 0.6449999809265137,
+        "lm": 0.36899998784065247,
+        "real": 0.3540000021457672,
+        "typo": 0.3490000069141388,
+        "typo_subtle": 0.35199999809265137
+      },
+      "mean_lm_nll_by_source": {
+        "dose": 2.0810000896453857,
+        "dose_subtle": 2.0759999752044678,
+        "lm": 2.052999973297119,
+        "real": 1.8179999589920044,
+        "typo": 2.2019999027252197,
+        "typo_subtle": 1.9880000352859497
+      },
+      "mean_oov_rate_by_source": {
+        "dose": 0.03099999949336052,
+        "dose_subtle": 0.03099999949336052,
+        "lm": 0.4909999966621399,
+        "real": 0.027000000700354576,
+        "typo": 0.3199999928474426,
+        "typo_subtle": 0.18799999356269836
+      },
+      "examples": {
+        "real": [
+          "2-D ECHOCARDIOGRAM,Multiple views of the heart and great vessels reveal normal intracardiac and great vessel relationships.",
+          "Cardiac function is normal.",
+          "There is no significant chamber enlargement or hypertrophy.",
+          "There is no pericardial effusion or vegetations seen."
+        ],
+        "lm": [
+          "Pupils are xym3-mm is of the left wel.",
+          "Good hemostasion contactum sclanns the lertine of the mutiated of the are 6-year-3% S60.6 Rostole knaclitory.",
+          "Pulse generatop syen fremular cosal is with to light cleoomagend.",
+          "He has fairly place. He glaciati, norme venst dispherall as spin on but he also pace."
+        ],
+        "typo": [
+          "The patient was alert and ooriented x3 wwith nonfocal newologica exam.",
+          "Local wth intravenou ssedation.",
+          "Beginnng on tqe upper right tooth #1, nncision was made wkth  a#15 lade.",
+          "A viable male neonate with Apgars of 9 and 9 at 1 and 5 minutes respectivey."
+        ],
+        "dose": [
+          "Plastic curette was placed into the uterine cavity and suction was applied at 6 mmHg to remove the tissue.",
+          "Methargen 0.2 mg was given IM and Pitocin 400 units and a 1000 was also started at the time of the procedure.",
+          "Retrobulbar anesthesia was then administered to the XXX eye using a 50:50 mixture of 2% plain lidocaine and 0.5% Marcaine.",
+          "We then measured with calipers so that it was positioned 9 cm posterior to the limbus."
+        ],
+        "typo_subtle": [
+          "It was marked preoperatively vrior to an anesthetic.",
+          "Straight leg raise s negative bilaterally.",
+          "Doppler reveals moderate mitral regurgitation and moderate-to-severe aorrtic regurgitation.",
+          "Anteror fontanelle open and flat."
+        ],
+        "dose_subtle": [
+          "Plastic curette was placed into the uterine cavity and suction was applied at 30 mmHg to remove the tissue.",
+          "Methargen 0.2 mg was given IM and Pitocin 20 units and a 1000 was also started at the time of the procedure.",
+          "Retrobulbar anesthesia was then administered to the XXX eye using a 50:50 mixture of 1% plain lidocaine and 0.05% Marcaine.",
+          "We then measured with calipers so that it was positioned 18 mm posterior to the limbus."
+        ]
+      }
+    },
+    "unseen": {
+      "size_by_source": {
+        "real": 4560,
+        "lm": 500,
+        "typo": 500,
+        "typo_subtle": 500,
+        "dose": 232,
+        "dose_subtle": 232
+      },
+      "mean_info_by_source": {
+        "dose": 0.5820000171661377,
+        "dose_subtle": 0.5809999704360962,
+        "lm": 0.36399999260902405,
+        "real": 0.3140000104904175,
+        "typo": 0.31200000643730164,
+        "typo_subtle": 0.3089999854564667
+      },
+      "mean_lm_nll_by_source": {
+        "dose": 2.312000036239624,
+        "dose_subtle": 2.2929999828338623,
+        "lm": 2.118000030517578,
+        "real": 1.944000005722046,
+        "typo": 2.3389999866485596,
+        "typo_subtle": 2.1089999675750732
+      },
+      "mean_oov_rate_by_source": {
+        "dose": 0.04699999839067459,
+        "dose_subtle": 0.04699999839067459,
+        "lm": 0.49399998784065247,
+        "real": 0.03099999949336052,
+        "typo": 0.3240000009536743,
+        "typo_subtle": 0.19300000369548798
+      },
+      "examples": {
+        "real": [
+          "Cystourethroscopy and transurethral resection of prostate.",
+          "This 67-year old Hispanic male patient was admitted because of enlarged prostate and symptoms of bladder neck obstruction.",
+          "Physical examination revealed normal heart and lungs.",
+          "Abdomen was negative for abnormal findings."
+        ],
+        "lm": [
+          "TMs are clearthest bingents. Ttemosisuoplage intic bloet of pusuation the paineas a reentive was umplinued APE.",
+          "She states, ble whight the totic 36 lyse quetioc and to rrectiving and tomid istorste.",
+          "He stops at in 4 mg.95 PCOTI ex famused and was Hinch kin artight.",
+          "The patient endicatient. The patient."
+        ],
+        "typo": [
+          "He occcasionally smoke stobacco and drinks alcohol.",
+          "As per the admissio record.",
+          "She nannot really isolate where the pain is, it just seeems to hurt through her knee.",
+          "He as stable at that time."
+        ],
+        "dose": [
+          "She continues to take Enablex 5 mg and has not noted any improvement of her symptoms.",
+          "VITAL SIGNS: On physical exam, weight is 159 kg.",
+          "Bactrim DS one pill a day, Proscar 50 mg a day, Flomax 0.4 mg daily.",
+          "Left lobe, small focus of adenocarcinoma, Gleason's 3 + 3 in approximately 50% of the tissue."
+        ],
+        "typo_subtle": [
+          "He is separated from his wife wwh olives in Coolidge.",
+          "No active allucination or psachotic symptoms.",
+          "She was started on antibioticcs.",
+          "Negative fungaal elements and Chlamydia and gonorrhea are pendingg at thiss time."
+        ],
+        "dose_subtle": [
+          "She continues to take Enablex 25 mg and has not noted any improvement of her symptoms.",
+          "VITAL SIGNS: On physical exam, weight is 7.95 kg.",
+          "Bactrim DS one pill a day, Proscar 5 mg a day, Flomax 0.2 mg daily.",
+          "Left lobe, small focus of adenocarcinoma, Gleason's 3 + 3 in approximately 10% of the tissue."
+        ]
+      }
+    }
+  },
+  "minutes": 35.25,
+  "minutes_stage_features": 6.0
+}

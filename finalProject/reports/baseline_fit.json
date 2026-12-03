@@ -1,0 +1,28 @@
+{
+  "editor_thresholds": {
+    "fluency": {
+      "col": 7,
+      "sign": 1.0,
+      "threshold": 1.147467851638794,
+      "train_f1": 0.9096534653465347
+    },
+    "coherence": {
+      "col": 36,
+      "sign": -1.0,
+      "threshold": -0.49716175849154853,
+      "train_f1": 0.5327820437093916
+    },
+    "factuality": {
+      "col": 2,
+      "sign": 1.0,
+      "threshold": -0.022589761422855542,
+      "train_f1": 0.8119022316684378
+    }
+  },
+  "rule_writer": {
+    "oov_rate": 0.3527068793773651,
+    "spec_sim": 0.4208768904209137,
+    "dose_max_absz": 0.7603263854980469,
+    "dose_unit_unseen": -0.06484947353601456
+  }
+}

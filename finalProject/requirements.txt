@@ -1,0 +1,16 @@
+# Final Project - Group 8 (Python 3.12+; developed on 3.13.2, Windows 11)
+#
+# CPU build of PyTorch (what the reported results were produced with):
+#   python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+# NVIDIA GPU (optional, speeds up `src.pretrain` only):
+#   python -m pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cu126
+#
+# Then:  python -m pip install -r requirements.txt
+torch==2.15.0
+numpy==2.5.5
+pandas==3.1.2
+pyarrow==26.0.1
+scikit-learn==1.9.1
+matplotlib==3.11.2
+pytest==9.2.0
+ruff==0.17.6

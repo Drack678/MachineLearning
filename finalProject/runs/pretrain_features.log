@@ -1,0 +1,6 @@
+[18:41:19] device: CPU (sin aceleración GPU detectada) | preset: full | stage: features
+[18:42:32] [bank] train: computing features for 42982 candidates
+[18:45:37] [bank] val: computing features for 10040 candidates
+[18:46:14] [bank] test: computing features for 10223 candidates
+[18:46:51] [bank] unseen: computing features for 6524 candidates
+[18:47:19] done in 6.0 min

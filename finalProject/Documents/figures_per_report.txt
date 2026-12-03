@@ -1,0 +1,61 @@
+# Figures Manifest per Report (for TeXpage Upload)
+#
+# Each .tex file uses:
+#   \graphicspath{{figures/}{../reports/figures/}}
+# Upload the PNG files listed below into a `figures/` folder (or project root)
+# alongside the corresponding .tex file in TeXpage.
+# Cover logo source: finalProject/deliverables/figures/ud_logo.png
+# Plot figures source: finalProject/reports/figures/
+# ============================================================================
+
+[01_system_design_document.tex] (1 image: cover logo)
+- ud_logo.png                               (finalProject/deliverables/figures/ud_logo.png)
+
+[02_experimental_results_and_analysis.tex] (9 images: cover logo + 8 plots)
+- ud_logo.png                               (finalProject/deliverables/figures/ud_logo.png)
+- learning_curves_full.png                  (finalProject/reports/figures/learning_curves_full.png)
+- validation_curves.png                     (finalProject/reports/figures/validation_curves.png)
+- learning_curves_no_deep.png               (finalProject/reports/figures/learning_curves_no_deep.png)
+- learning_curves_no_adversarial.png        (finalProject/reports/figures/learning_curves_no_adversarial.png)
+- strategy_evolution_full.png               (finalProject/reports/figures/strategy_evolution_full.png)
+- arms_race_full.png                        (finalProject/reports/figures/arms_race_full.png)
+- editor_specialization.png                 (finalProject/reports/figures/editor_specialization.png)
+- ablations.png                             (finalProject/reports/figures/ablations.png)
+
+[03_multi_agent_analysis_report.tex] (9 images: cover logo + 8 plots)
+- ud_logo.png                               (finalProject/deliverables/figures/ud_logo.png)
+- arms_race_full.png                        (finalProject/reports/figures/arms_race_full.png)
+- strategy_evolution_full.png               (finalProject/reports/figures/strategy_evolution_full.png)
+- game_writer_payoff.png                    (finalProject/reports/figures/game_writer_payoff.png)
+- game_editor_payoff.png                    (finalProject/reports/figures/game_editor_payoff.png)
+- game_welfare.png                          (finalProject/reports/figures/game_welfare.png)
+- scalability.png                           (finalProject/reports/figures/scalability.png)
+- robustness.png                            (finalProject/reports/figures/robustness.png)
+- generalization.png                        (finalProject/reports/figures/generalization.png)
+
+[04_domain_integration_and_validation.tex] (4 images: cover logo + 3 plots)
+- ud_logo.png                               (finalProject/deliverables/figures/ud_logo.png)
+- editor_specialization.png                 (finalProject/reports/figures/editor_specialization.png)
+- robustness.png                            (finalProject/reports/figures/robustness.png)
+- generalization.png                        (finalProject/reports/figures/generalization.png)
+
+[05_final_report.tex] (19 images: cover logo + all 18 plots)
+- ud_logo.png                               (finalProject/deliverables/figures/ud_logo.png)
+- learning_curves_full.png                  (finalProject/reports/figures/learning_curves_full.png)
+- learning_curves_no_deep.png               (finalProject/reports/figures/learning_curves_no_deep.png)
+- learning_curves_no_adversarial.png        (finalProject/reports/figures/learning_curves_no_adversarial.png)
+- validation_curves.png                     (finalProject/reports/figures/validation_curves.png)
+- strategy_evolution_full.png               (finalProject/reports/figures/strategy_evolution_full.png)
+- strategy_evolution_no_deep.png            (finalProject/reports/figures/strategy_evolution_no_deep.png)
+- strategy_evolution_no_adversarial.png     (finalProject/reports/figures/strategy_evolution_no_adversarial.png)
+- ablations.png                             (finalProject/reports/figures/ablations.png)
+- editor_specialization.png                 (finalProject/reports/figures/editor_specialization.png)
+- arms_race_full.png                        (finalProject/reports/figures/arms_race_full.png)
+- arms_race_no_deep.png                     (finalProject/reports/figures/arms_race_no_deep.png)
+- arms_race_no_adversarial.png              (finalProject/reports/figures/arms_race_no_adversarial.png)
+- game_writer_payoff.png                    (finalProject/reports/figures/game_writer_payoff.png)
+- game_editor_payoff.png                    (finalProject/reports/figures/game_editor_payoff.png)
+- game_welfare.png                          (finalProject/reports/figures/game_welfare.png)
+- scalability.png                           (finalProject/reports/figures/scalability.png)
+- robustness.png                            (finalProject/reports/figures/robustness.png)
+- generalization.png                        (finalProject/reports/figures/generalization.png)

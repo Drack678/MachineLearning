@@ -1,0 +1,7 @@
+{
+  "experiment": "no_adversarial",
+  "seed": 44,
+  "episode": 500,
+  "val_system_score": 0.5800000000000001,
+  "agent": "editor_factuality"
+}

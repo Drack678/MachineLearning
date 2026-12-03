@@ -1,0 +1,172 @@
+{
+  "writer_strategies": [
+    "RL writer",
+    "rule_safe (W1)",
+    "greedy_info",
+    "random"
+  ],
+  "editor_strategies": [
+    "RL editors",
+    "threshold (W1)",
+    "lenient",
+    "strict"
+  ],
+  "pure_nash": [],
+  "nash_equilibria_all": [
+    {
+      "writer_mix": {
+        "RL writer": 0.6849,
+        "rule_safe (W1)": 0.3151
+      },
+      "editor_mix": {
+        "RL editors": 0.302,
+        "threshold (W1)": 0.698
+      },
+      "writer_payoff": 2.5491855303090905,
+      "editor_payoff": 0.07530392332114444,
+      "expected_welfare": 0.44011476604768984
+    }
+  ],
+  "best_response_cycle": [
+    "RL editors",
+    "RL writer",
+    "threshold (W1)",
+    "rule_safe (W1)"
+  ],
+  "pareto_front": [
+    {
+      "writer": "RL writer",
+      "editors": "threshold (W1)"
+    },
+    {
+      "writer": "RL writer",
+      "editors": "lenient"
+    },
+    {
+      "writer": "rule_safe (W1)",
+      "editors": "RL editors"
+    },
+    {
+      "writer": "rule_safe (W1)",
+      "editors": "threshold (W1)"
+    },
+    {
+      "writer": "rule_safe (W1)",
+      "editors": "lenient"
+    },
+    {
+      "writer": "greedy_info",
+      "editors": "threshold (W1)"
+    },
+    {
+      "writer": "greedy_info",
+      "editors": "lenient"
+    },
+    {
+      "writer": "random",
+      "editors": "RL editors"
+    },
+    {
+      "writer": "random",
+      "editors": "threshold (W1)"
+    }
+  ],
+  "nash_is_pareto": [],
+  "best_welfare": 0.551111111111111,
+  "best_welfare_cell": [
+    "RL writer",
+    "threshold (W1)"
+  ],
+  "welfare_gap_worst_nash": 0.11099634506342115,
+  "writer_best_response_to": {
+    "RL editors": "RL writer",
+    "threshold (W1)": "rule_safe (W1)",
+    "lenient": "greedy_info",
+    "strict": "greedy_info"
+  },
+  "editors_best_response_to": {
+    "RL writer": "threshold (W1)",
+    "rule_safe (W1)": "RL editors",
+    "greedy_info": "threshold (W1)",
+    "random": "RL editors"
+  },
+  "writer_payoff": [
+    [
+      2.5329646486043926,
+      2.55620504923496,
+      2.6389656565338373,
+      -33.08240808501839
+    ],
+    [
+      2.2935818170044158,
+      2.6597969715197882,
+      3.0459636356681585,
+      -32.53315151611964
+    ],
+    [
+      -5.311886883119741,
+      -5.034018190304438,
+      3.8296909056107205,
+      -28.92053637355566
+    ],
+    [
+      -0.016221213858988545,
+      0.47403333066900566,
+      2.676266667718689,
+      -32.473163643131656
+    ]
+  ],
+  "editor_payoff": [
+    [
+      0.07099753476706898,
+      0.07794166221852063,
+      0.06988889108653422,
+      -0.4543055555555555
+    ],
+    [
+      0.08466621011990834,
+      0.06956935762940718,
+      -0.01574999700817797,
+      -0.40805555555555556
+    ],
+    [
+      0.2422921929928368,
+      0.26591397906102804,
+      -0.35705555631054775,
+      -0.12583333333333332
+    ],
+    [
+      0.1344549974756172,
+      0.1343542928766568,
+      -0.09644444021913741,
+      -0.295
+    ]
+  ],
+  "welfare_system_score": [
+    [
+      0.4844444444444445,
+      0.551111111111111,
+      0.4466666666666666,
+      0.0
+    ],
+    [
+      0.44111111111111106,
+      0.15666666666666668,
+      -0.5733333333333334,
+      0.0
+    ],
+    [
+      -0.043333333333333335,
+      -0.05666666666666667,
+      -1.93,
+      0.0
+    ],
+    [
+      -0.07,
+      -0.016666666666666677,
+      -1.2233333333333332,
+      0.0
+    ]
+  ],
+  "evaluator": "rule evaluator (held fixed to isolate the writer-editor game)"
+}

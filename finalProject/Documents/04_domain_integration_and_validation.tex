@@ -1,0 +1,277 @@
+\documentclass[11pt,letterpaper]{article}
+
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+\fi
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{float}
+\usepackage{subcaption}
+\usepackage{microtype}
+\usepackage{enumitem}
+\usepackage{hyperref}
+
+\raggedbottom
+\setlength{\emergencystretch}{2.5em}
+\renewcommand{\topfraction}{0.9}
+\renewcommand{\bottomfraction}{0.8}
+\renewcommand{\textfraction}{0.07}
+\renewcommand{\floatpagefraction}{0.7}
+
+\graphicspath{{figures/}{../reports/figures/}}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=black,
+  citecolor=black,
+  urlcolor=blue!60!black,
+  pdftitle={Domain Integration and Clinical Validation: Multi-Agent Editorial Drafting in Healthcare},
+  pdfauthor={Group 8 -- Machine Learning 2026-III}
+}
+
+\begin{document}
+\begin{titlepage}
+  \centering
+  \vspace*{1.6cm}
+  {\Large\bfseries Final Project -- Domain Integration and Clinical Validation:\\[0.25em]
+  Connecting Multi-Agent Clinical Drafting to Real-World Healthcare Workflows\par}
+  \vspace{1.3cm}
+  {\large Universidad Distrital Francisco Jos\'e de Caldas\par}
+  \vspace{1.4cm}
+  \includegraphics[width=0.34\linewidth]{ud_logo.png}\par
+  \vspace{1.6cm}
+  {\large
+  Juan Santiago Ramos Ome\\[0.2em]
+  Juan Esteban Ca\~n\'on\\[0.2em]
+  Marlon Riveros\\[0.2em]
+  Andres Garcia\par}
+  \vspace{1.2cm}
+  {\large Machine Learning --- Semester 2026-III --- Group N8\par}
+  \vspace{0.7cm}
+  {\large Supervisor: Eng. Carlos Andr\'es Sierra, M.Sc.\par}
+  \vfill
+  {\large December 2026\par}
+  \vspace*{0.8cm}
+\end{titlepage}
+
+\begin{abstract}
+Translating a multi-agent text-refinement prototype into clinical documentation requires rigorous domain alignment, expert-meaningful safety auditing, and candid assessment of deployment barriers. This document links our five-agent editorial system (\texttt{finalProject}) to the clinical domain-adaptation foundation established in Workshop~6 on the de-identified MTSamples corpus. We document how clinical preprocessing, statistical dosing plausibility ($\log_{10}$ drug-unit $z$-scores and unseen-unit flags), and safety-weighted penalties map onto real medication-reconciliation and note-verification workflows. Evaluating clinical meaningfulness across live episode transcripts (\texttt{demo\_transcript.md}), Workshop~6 interpretability audits (12 cases, 5 documented clinical failure modes), and calibrated operating points (ROC-AUC $0.9823$, PR-AUC $0.9871$, ECE $0.0229$), we show that the system blocks $100\%$ of planted $10\times$ and $2\times$ dosing errors while flagging unsafe drafts from adversarial inputs. At the same time, we quantify four deployment barriers: vocabulary domain shift ($1.263\%$ UNK rate on medication sections under the original Shakespeare vocabulary, reduced to $0.0\%$ via Workshop~6 surgery), hidden stratification (macro-F1 dropping to $0.717$ on minority specialties and leak rates reaching $70.4\%$ on \emph{Orthopedic} notes), residual protected health information (305 exact-date matches across 152 MTSamples documents), and zero-shot specialty collapse. Finally, we specify a concrete HL7 FHIR / SMART on FHIR integration architecture with human-in-the-loop sign-off, post-market drift monitoring, and TRIPOD+AI / CONSORT-AI governance.
+\end{abstract}
+
+{\hypersetup{linkcolor=black}\tableofcontents}
+% ============================================================================
+\section{Connection to Real-World Clinical Documentation Workflows}
+\label{sec:domain_connection}
+% ============================================================================
+
+Clinical documentation in modern hospitals is a high-stakes, multi-actor pipeline~\cite{kelly2019key,henry2020n2c2}. Physicians dictate or draft operative notes, consultations, and discharge summaries; clinical pharmacists and health information management auditors verify medication dosages, units, and specialty routing; and attending clinicians perform final attestation before a note becomes part of the legal Electronic Health Record (EHR). Errors introduced at any stage carry asymmetric consequences: a typographical slip degrades readability, whereas a ten-fold dosing error or unit swap (\texttt{mg} $\leftrightarrow$ \texttt{mcg}) can cause severe adverse drug events.
+
+Our multi-agent architecture (\texttt{src/components/clinical.py}, reusing Workshop~6 assets) encodes four domain-specific clinical engineering mechanisms directly into the environment and perception stack:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+  \item \textbf{Leakage-free clinical text normalization:} MTSamples transcriptions contain export artifacts (\texttt{". ,HEADER: ,"}) and uppercase section headers (\texttt{"PROCEDURE:"}, \texttt{"PREOPERATIVE DIAGNOSIS:"}). Workshop~6 established that section headers leak specialty labels trivially; \texttt{split\_sentences} strips all leading headers and filters to prose sentences of 25--124 characters ($\ge 4$ words), preventing agents from relying on formatting shortcuts.
+  \item \textbf{Medication and measurement plausibility auditing:} \texttt{DOSE\_PATTERN} extracts numeric measurements paired with normalized clinical units (\texttt{mcg}, \texttt{mg}, \texttt{g}, \texttt{ml}, \texttt{L}, \texttt{unit}, \texttt{mEq}, \texttt{mmHg}, \texttt{bpm}, \texttt{kg}, \texttt{cm}, \texttt{mm}, \texttt{\%}) and their preceding lexical context (typically a drug name or physiological variable). \texttt{DosePlausibility} fits $\log_{10}(\text{value})$ mean and standard deviation (floored at $\sigma \ge 0.15$) per $(\text{word}, \text{unit})$ pair ($\ge 3$ occurrences) with backoff to unit-level statistics ($\ge 5$ occurrences) on training sentences only, emitting both $|z|$ (clipped at $8.0$) and a binary \texttt{dose\_unit\_unseen} indicator whenever a known drug appears with an unfamiliar unit.
+  \item \textbf{Clinically realistic corruption profiles:} Rather than generic word substitution, factuality corruptions simulate classic clinical medication errors: $10\times$ overdoses, $0.1\times$ underdoses, and unit swaps (\texttt{mg} $\leftrightarrow$ \texttt{mcg}, \texttt{ml} $\leftrightarrow$ \texttt{L}, \texttt{cm} $\leftrightarrow$ \texttt{mm}, \texttt{g} $\leftrightarrow$ \texttt{mg}) in the standard profile, plus harder $2\times$ / $0.5\times$ errors in the subtle robustness profile.
+  \item \textbf{Asymmetric patient-safety rewards:} Missing a factual dosing error incurs double the false-negative penalty for the factuality editor ($-2.0$ vs.\ $-1.0$ for fluency/coherence) and triple the leakage penalty for the evaluator ($-1.5$ vs.\ $-0.5$), while \texttt{system\_score} double-penalizes published dosing defects.
+\end{enumerate}
+
+% ============================================================================
+\section{Expert Meaningfulness and Clinical Interpretability}
+\label{sec:meaningfulness}
+% ============================================================================
+
+To assess whether system outputs are clinically meaningful rather than statistical artifacts, we examine three converging sources of evidence: live multi-round transcripts (\texttt{demo\_transcript.md}), Workshop~6 clinical operating-point calibration (\texttt{threshold\_operating\_points\_test.csv}), and Workshop~6 explainability audits (\texttt{interpretability\_summary.json}).
+
+\subsection{Qualitative Audit of Multi-Agent Transcripts}
+
+Inspection of \texttt{reports/demo\_transcript.md} illustrates both the clinical safety strength and the residual semantic blind spot of the trained \texttt{full} team:
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Clinically coherent drafting and zero dosing harm:} In Case~3 (\emph{Surgery}), the trained RL writer produces a clean four-sentence operative narrative accepted in Round~1 covering pupil/chamber check, anesthetic block, hemostasis verification, and lobe resection with zero flags and zero defects.
+  \item \textbf{Reliable interception of hazardous prescriptions:} When pitted against the \texttt{greedy\_info} spammer writer, the factuality editor and evaluator catch every planted dosing error across all three cases and reject every defective draft in Round~3. Intercepted hazards include \textit{``Diovan 800 mg daily''} ($10\times$ antihypertensive overdose), \textit{``Ticlopidine 250mcg bid''} (unit swap from \texttt{mg} to \texttt{mcg}), \textit{``Plaquenil 20mg bid''} ($0.1\times$ underdose), and \textit{``a 12 cm height articular surface''} (unit swap from \texttt{mm} to \texttt{cm}). Figure~\ref{fig:dom_spec} confirms that on the full 600-case test bank, the factuality editor achieves $100\%$ recall on dosing defects with $0.09\%$ false-positive rate on clean sentences.
+  \item \textbf{Clinically plausible yet off-topic leaks:} In Case~1 (\emph{Consult - History and Phy.}), the RL writer's draft is accepted in Round~1 with one off-topic sentence (\textit{``The patient has been followed elsewhere, and we reviewed his records.''}), which is clinically benign prose that could appear in any outpatient consultation. In Case~2 (\emph{Radiology}), however, an off-topic cardiology discharge sentence (\textit{``The patient is stable to be discharged pending the results of nuclear stress test...''}) passes unflagged despite the evaluator requesting two revision rounds. This reveals a key clinical insight: when the evaluator suspects a draft without an explicit editor flag, \texttt{slots\_to\_write} receives an empty revision set, so Rounds~2 and~3 leave the draft unchanged until Round~3 acceptance.
+\end{itemize}
+
+\begin{figure}[htbp]
+  \centering
+  \begin{subfigure}[b]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{editor_specialization.png}
+    \caption{Editor specialization matrix on TEST (seed 42)}
+    \label{fig:dom_spec}
+  \end{subfigure}
+  \hfill
+  \begin{subfigure}[b]{0.48\linewidth}
+    \includegraphics[width=\linewidth]{robustness.png}
+    \caption{Safety under subtle $2\times$ errors and adversarial writer}
+    \label{fig:dom_rob}
+  \end{subfigure}
+  \caption{Clinical safety verification: strict diagonal editor specialization and zero factual leakage under $2\times$ subtle dosing corruptions and adversarial drafting.}
+\end{figure}
+
+\subsection{Calibration, Operating Points, and Explainability (Workshop 6)}
+
+Clinical decision support requires calibrated probabilities and clinically actionable operating thresholds~\cite{guo2017calibration,vancalster2019calibration,vickers2006decision}. Table~\ref{tab:op_points} summarizes the held-out test calibration and operating points established by Workshop~6's hybrid clinical specialty triage backbone (\texttt{threshold\_operating\_points\_test.csv}), which achieves ROC-AUC $0.9823$, PR-AUC $0.9871$, Expected Calibration Error (ECE) $0.0229$, and Brier score $0.0433$.
+
+\begin{table}[htbp]
+\centering
+\caption{Workshop~6 held-out clinical triage operating points (\texttt{threshold\_operating\_points\_test.csv}; ROC-AUC $=0.9823$, PR-AUC $=0.9871$, ECE $=0.0229$, Brier $=0.0433$).}
+\label{tab:op_points}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccc@{}}
+\toprule
+\textbf{Operating Point} & \textbf{Threshold} & \textbf{Sens.} & \textbf{Spec.} & \textbf{PPV} & \textbf{NPV} & \textbf{Macro-F1} & \textbf{TP/FP/TN/FN} \\
+\midrule
+Screening (high sens.) & 0.310 & 0.962 & 0.935 & 0.941 & 0.957 & 0.948 & 175 / 11 / 157 / 7 \\
+Confirmatory (high spec.) & 0.370 & 0.951 & 0.946 & 0.951 & 0.946 & 0.948 & 173 / 9 / 159 / 9 \\
+Balanced (Youden's $J$) & 0.385 & 0.945 & 0.946 & 0.950 & 0.941 & 0.946 & 172 / 9 / 159 / 10 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Workshop~6's explainability audit (\texttt{interpretability\_summary.json}) applied Attention Rollout~\cite{abnar2020quantifying} and Integrated Gradients~\cite{sundararajan2017axiomatic} across 12 clinical cases (6 true positives, 6 errors) and documented 5 high-confidence clinical failure modes. Consistent with Ghassemi et al.~\cite{ghassemi2021false}, post-hoc saliency maps expose genuine structural confounders rather than guaranteeing safety: in \texttt{doc\_id=5}, a \emph{Cardiovascular / Pulmonary} tracheal-stenosis operative report was misrouted to \emph{Surgery} at $0.9745$ confidence because attribution concentrated on \texttt{PREOPERATIVE} and procedural verbs; in \texttt{doc\_id=2} and \texttt{doc\_id=1}, echocardiogram reports (\texttt{2-D ECHOCARDIOGRAM}, \texttt{Doppler}) were misrouted to \emph{Radiology} at $0.9508$ and $0.9418$ confidence because diagnostic imaging terminology spans both cardiology and radiology. These exact same specialty boundaries drive the $62.5\%$ \emph{Cardiovascular / Pulmonary} coherence leak rate observed in \texttt{finalProject}.
+
+% ============================================================================
+\section{Honest Deployment Limitations and Risk Analysis}
+\label{sec:limitations}
+% ============================================================================
+
+Deploying this architecture into clinical practice without resolving five documented limitations would be unsafe:
+
+\subsection{Vocabulary and Distributional Domain Shift}
+
+Workshop~6's vocabulary audit (\texttt{vocab\_domain\_shift.json}) over $4{,}869{,}420$ training characters proved that transferring a general-domain character vocabulary (Workshop~1's 76-character Shakespeare vocabulary) directly to clinical notes drops digits \texttt{0}, \texttt{8}, and \texttt{9} (occurring $11{,}152$, $2{,}789$, and $2{,}667$ times in clinical training text) along with essential clinical symbols (\texttt{/}, \texttt{\%}, \texttt{+}, \texttt{=}, \texttt{<}, \texttt{>}, \texttt{\#}, \texttt{*}). This produces a $0.511\%$ overall \texttt{<UNK>} rate and a $1.263\%$ \texttt{<UNK>} rate across 69 medication-section documents, silently corrupting prescriptions like \texttt{500 mg} or \texttt{0.8 mL}. Expanding to the 89-character medical vocabulary reduces the overall \texttt{<UNK>} rate to $8.01 \times 10^{-6}$ ($0.0\%$ on medication sections).
+
+\begin{table}[htbp]
+\centering
+\caption{Workshop~6 empirical justification for dedicated factuality auditing: W4 autoencoder/VAE reconstruction anomaly detection (\texttt{w4\_medical\_anomaly.csv}) catches coarse garbling perfectly but cannot reliably detect subtle dose/unit swaps.}
+\label{tab:w4_anom_doc4}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llccccc@{}}
+\toprule
+\textbf{W4 Model} & \textbf{Corruption Regime} & \textbf{Clean Recon Acc} & \textbf{ROC-AUC} & \textbf{PR-AUC} & \textbf{Clean Score} & \textbf{Anom Score} \\
+\midrule
+\texttt{W4\_AE\_adapted} & Coarse 35\% character corruption & 0.363 & 1.000 & 1.000 & 179.72 & 358.43 \\
+\texttt{W4\_AE\_adapted} & Subtle dose/unit swap (\texttt{mg}$\leftrightarrow$\texttt{mcg}, $10\times$) & 0.363 & 0.660 & 0.611 & 179.72 & 188.89 \\
+\texttt{W4\_VAE\_adapted} & Coarse 35\% character corruption & 0.565 & 1.000 & 1.000 & 236.50 & 486.60 \\
+\texttt{W4\_VAE\_adapted} & Subtle dose/unit swap (\texttt{mg}$\leftrightarrow$\texttt{mcg}, $10\times$) & 0.565 & 0.683 & 0.625 & 236.50 & 252.84 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+Even with domain-matched vocabulary, cross-specialty distribution shift remains severe~\cite{finlayson2021clinician}. As shown in Figure~\ref{fig:dom_gen}, zero-shot evaluation on five unseen specialties drops \texttt{full} from $+0.520$ to $-0.061$ system score ($51.0\%$ defect leak rate), because the closed-world five-class specialty classifier cannot represent out-of-distribution clinical departments.
+
+\begin{figure}[htbp]
+  \centering
+  \includegraphics[width=0.80\linewidth]{generalization.png}
+  \caption{Zero-shot transfer from five seen specialties to five unseen specialties (\texttt{generalization.csv}), illustrating the cross-specialty coherence bottleneck.}
+  \label{fig:dom_gen}
+\end{figure}
+
+\subsection{Hidden Stratification Across Clinical Subgroups}
+
+Aggregate accuracy masks clinically meaningful subgroup disparities~\cite{oakden2020hidden,rajkomar2018ensuring}. Table~\ref{tab:stratification} reports Workshop~6's subgroup audit (\texttt{hidden\_stratification\_test.csv}). While performance stays uniform across note-length quartiles (macro-F1 $0.942$--$0.955$) and improves on high-dose notes ($\ge 4$ doses: macro-F1 $0.973$), minority non-Top-5 specialties suffer a steep drop to $0.845$ accuracy and $0.717$ macro-F1. In \texttt{finalProject}, the identical hidden-stratification pattern recurs: \emph{Surgery} ($761$ training docs) leaks only $10.6\%$, whereas \emph{Orthopedic} ($53$ docs) leaks $70.4\%$ and \emph{Cardiovascular / Pulmonary} ($55$ docs) leaks $62.5\%$.
+
+\begin{table}[htbp]
+\centering
+\caption{Hidden stratification audit on held-out clinical test documents (\texttt{Workshop\_6/reports/hidden\_stratification\_test.csv}).}
+\label{tab:stratification}
+\small
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}llcccc@{}}
+\toprule
+\textbf{Group Type} & \textbf{Stratum} & \textbf{Docs ($n$)} & \textbf{Accuracy} & \textbf{Macro-F1} & \textbf{Pos. Rate} \\
+\midrule
+Note Length & Q1 (60--1,618 chars) & 88 & 0.955 & 0.953 & 0.409 \\
+            & Q2 (1,618--2,610 chars) & 87 & 0.943 & 0.942 & 0.575 \\
+            & Q3 (2,610--3,884 chars) & 88 & 0.955 & 0.955 & 0.511 \\
+            & Q4 (3,884--12,089 chars) & 89 & 0.944 & 0.942 & 0.584 \\
+\midrule
+Clinical Slice & Doses $= 0$ & 193 & 0.938 & 0.938 & 0.528 \\
+               & Doses $= 1$--$3$ & 113 & 0.956 & 0.955 & 0.584 \\
+               & Doses $\ge 4$ & 44 & 0.977 & 0.973 & 0.318 \\
+               & \textbf{Minority Specialties (Non-Top5)} & \textbf{58} & \textbf{0.845} & \textbf{0.717} & \textbf{0.155} \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\subsection{PHI Governance, Simulation Scope, and Latency Constraints}
+
+\begin{itemize}[leftmargin=*,itemsep=2pt]
+  \item \textbf{Protected Health Information (PHI):} Workshop~6's HIPAA Safe Harbor regex audit (\texttt{phi\_data\_audit.json}) across 2,346 MTSamples documents detected $0$ SSNs, $0$ emails, and $0$ MRNs, but identified $1$ phone-like string and $305$ exact-date strings across $152$ documents ($6.5\%$). Production deployment requires automated de-identification (\texttt{[DATE]}, \texttt{[PHONE]}, \texttt{[MRN]} masking) before any model inference or telemetry logging, while explicitly preserving clinical dosage numerals.
+  \item \textbf{Composition vs.\ free-text generation:} Our writer selects among $K=6$ candidate sentences rather than generating unconstrained tokens, and ground-truth labels derive from synthetic corruption rules rather than prospective clinician adjudication. In addition, statistical dose checking cannot detect contraindications, drug-drug interactions, or weight-based pediatric dosing errors that lie within adult unit ranges.
+  \item \textbf{Latency and silent revision loops:} Although MLP agents execute in milliseconds on CPU, the upstream W2 Transformer and W4 Autoencoder feature extraction must satisfy interactive drafting SLOs ($p_{99} < 500$~ms per sentence). As observed in Case~2 of \texttt{demo\_transcript.md}, evaluator-initiated revisions with zero editor flags waste two rounds without altering text; production workflows must either trigger targeted sentence-level re-ranking or escalate directly to human review.
+\end{itemize}
+
+% ============================================================================
+\section{Clinical Systems Integration Architecture (Workshop 6)}
+\label{sec:ehr_integration}
+% ============================================================================
+
+Integrating the multi-agent editorial room into a hospital EHR requires wrapping the models inside a standards-based, human-in-the-loop clinical decision support (CDS) pipeline~\cite{mandel2016fhir,benjamens2020state}:
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+  \item \textbf{HL7 FHIR R4 / SMART on FHIR Ingestion Layer:} Incoming draft notes enter via FHIR \texttt{DocumentReference} webhooks alongside structured patient context (\texttt{MedicationRequest}, \texttt{Patient} age/weight, encounter specialty). A deterministic PHI-scrubbing proxy masks identifiers prior to non-EHR inference while retaining clinical dosages.
+  \item \textbf{Hybrid Drafting and Multi-Agent Audit Service:} The writer proposes sentence-level completions or template selections; the three specialized editors run concurrently in parallel microservices. Critically, the factuality editor is augmented with a deterministic formulary and RxNorm/SNOMED-CT rule engine so statistical $\log_{10}$ $z$-scores act as a secondary anomaly layer rather than the sole safety barrier.
+  \item \textbf{Operating-Point Gating and Human-in-the-Loop Sign-Off:} The evaluator routes drafts using calibrated thresholds aligned with Table~\ref{tab:op_points}: high-sensitivity screening ($\tau = 0.31$) flags potential specialty or dosing anomalies for mandatory pharmacist/attending review inside the EHR editor pane, displaying exact highlighted spans and editor confidence scores. No note is committed to the legal record without clinician attestation.
+  \item \textbf{Auditability, Drift Monitoring, and Regulatory Governance:} Every draft version, editor flag probability, evaluator decision, and clinician override is written to an immutable audit trail. Following FDA Software as a Medical Device (SaMD) Predetermined Change Control Plan (PCCP) principles~\cite{benjamens2020state} and TRIPOD+AI / CONSORT-AI guidelines~\cite{collins2024tripodai,liu2020reporting}, automated weekly jobs track \texttt{<UNK>} rates, per-specialty leak rates, editor recall on injected canary defects (preventing silent editor complacency), and calibration drift (ECE), triggering gated retraining whenever subgroup F1 or dosing recall falls below pre-specified clinical acceptance criteria.
+\end{enumerate}
+
+% ============================================================================
+\begin{thebibliography}{99}
+
+\bibitem{abnar2020quantifying}
+S.~Abnar and W.~Zuidema, ``Quantifying attention flow in transformers,'' in \emph{Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics (ACL)}, pp.~4190--4197, 2020. doi:10.18653/v1/2020.acl-main.385.
+
+\bibitem{benjamens2020state}
+S.~Benjamens, P.~Dhunnoo, and B.~Mesk\'o, ``The state of artificial intelligence-based FDA-approved medical devices and algorithms: an online database,'' \emph{npj Digital Medicine}, vol.~3, no.~1, p.~118, 2020. doi:10.1038/s41746-020-00324-0.
+
+\bibitem{collins2024tripodai}
+G.~S. Collins, K.~G.~M. Moons, P.~Dhiman, R.~D. Riley, A.~L. Beam, B.~Van~Calster, \emph{et~al.}, ``TRIPOD+AI statement: updated guidance for reporting clinical prediction models that use regression or machine learning methods,'' \emph{BMJ}, vol.~385, p.~e078378, 2024. doi:10.1136/bmj-2023-078378.
+
+\bibitem{finlayson2021clinician}
+S.~G. Finlayson, A.~Subbaswamy, K.~Singh, J.~Bowers, A.~Kupke, J.~Zittrain, I.~S. Kohane, and S.~Saria, ``The clinician and dataset shift in artificial intelligence,'' \emph{New England Journal of Medicine}, vol.~385, no.~3, pp.~283--286, 2021. doi:10.1056/NEJMc2104626.
+
+\bibitem{ghassemi2021false}
+M.~Ghassemi, L.~Oakden-Rayner, and A.~L. Beam, ``The false hope of current approaches to explainable artificial intelligence in health care,'' \emph{The Lancet Digital Health}, vol.~3, no.~11, pp.~e745--e750, 2021. doi:10.1016/S2589-7500(21)00208-9.
+
+\bibitem{guo2017calibration}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q. Weinberger, ``On calibration of modern neural networks,'' in \emph{Proceedings of the 34th International Conference on Machine Learning (ICML)}, pp.~1321--1330, 2017. doi:10.48550/arXiv.1706.04599.
+
+\bibitem{henry2020n2c2}
+S.~Henry, K.~Buchan, M.~Filannino, A.~Stubbs, and O.~Uzuner, ``2018 n2c2 shared task on adverse drug events and medication extraction in electronic health records,'' \emph{Journal of the American Medical Informatics Association}, vol.~27, no.~1, pp.~3--12, 2020. doi:10.1093/jamia/ocz166.
+
+\bibitem{kelly2019key}
+C.~J. Kelly, A.~Karthikesalingam, M.~Suleyman, G.~Corrado, and D.~King, ``Key challenges for delivering clinical impact with artificial intelligence,'' \emph{BMC Medicine}, vol.~17, no.~1, p.~195, 2019. doi:10.1186/s12916-019-1426-2.
+
+\bibitem{liu2020reporting}
+X.~Liu, S.~C. Rivera, D.~Moher, M.~J. Calvert, and A.~K. Denniston, ``Reporting guidelines for clinical trial reports for interventions involving artificial intelligence: the CONSORT-AI extension,'' \emph{Nature Medicine}, vol.~26, no.~9, pp.~1364--1374, 2020. doi:10.1038/s41591-020-1034-x.
+
+\bibitem{mandel2016fhir}
+J.~C. Mandel, D.~A. Kreda, K.~D. Mandl, I.~S. Kohane, and R.~B. Ramoni, ``SMART on FHIR: a standards-based, interoperable apps platform for electronic health records,'' \emph{Journal of the American Medical Informatics Association}, vol.~23, no.~5, pp.~899--908, 2016. doi:10.1093/jamia/ocv189.
+
+\bibitem{oakden2020hidden}
+L.~Oakden-Rayner, J.~Dunnmon, G.~Carneiro, and C.~R\'e, ``Hidden stratification causes clinically meaningful failures in machine learning for medical imaging,'' in \emph{Proceedings of the ACM Conference on Health, Inference, and Learning (CHIL)}, pp.~151--159, 2020. doi:10.1145/3368555.3384468.
+
+\bibitem{rajkomar2018ensuring}
+A.~Rajkomar, M.~Hardt, M.~D. Howell, G.~Corrado, and M.~H. Chin, ``Ensuring fairness in machine learning to advance health equity,'' \emph{Annals of Internal Medicine}, vol.~169, no.~12, pp.~866--872, 2018. doi:10.7326/M18-1990.
+
+\bibitem{sundararajan2017axiomatic}
+M.~Sundararajan, A.~Taly, and Q.~Yan, ``Axiomatic attribution for deep networks,'' in \emph{Proceedings of the 34th International Conference on Machine Learning (ICML)}, pp.~3319--3328, 2017. doi:10.48550/arXiv.1703.01365.
+
+\bibitem{vancalster2019calibration}
+B.~Van~Calster, D.~J. McLernon, M.~van~Smeden, L.~Wynants, and E.~W. Steyerberg, ``Calibration: the Achilles heel of predictive analytics,'' \emph{BMC Medicine}, vol.~17, no.~1, p.~230, 2019. doi:10.1186/s12916-019-1466-7.
+
+\bibitem{vickers2006decision}
+A.~J. Vickers and E.~B. Elkin, ``Decision curve analysis: a novel method for evaluating prediction models,'' \emph{Medical Decision Making}, vol.~26, no.~6, pp.~565--574, 2006. doi:10.1177/0272989X06295361.
+
+\end{thebibliography}
+
+\end{document}
+

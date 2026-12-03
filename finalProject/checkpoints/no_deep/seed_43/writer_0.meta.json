@@ -1,0 +1,8 @@
+{
+  "experiment": "no_deep",
+  "seed": 43,
+  "episode": 3500,
+  "val_system_score": 0.2975,
+  "agent": "writer",
+  "index": 0
+}
