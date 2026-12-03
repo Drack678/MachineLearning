@@ -48,7 +48,7 @@ cannot see is exploitable — the core of the emergent dynamics.
 
 | Workshop | Where | Role |
 |---|---|---|
-| **W1** baselines | `components/classical.py`, `agents/heuristics.py` | TF-IDF+SVD representation, char-trigram LM + OOV rate, TF-IDF specialty classifier (features of every system; the only features of `no_deep`); rule / greedy / logistic-regression writers, best-single-feature threshold editors, rule evaluator (= `no_rl` system) |
+| **W1** baselines | `components/classical.py`, `agents/heuristics.py` | char n-gram TF-IDF representation (compressed with SVD), char-trigram LM + OOV rate, TF-IDF specialty classifier (features of every system; the only features of `no_deep`); rule / greedy / logistic-regression writers, best-single-feature threshold editors, rule evaluator (= `no_rl` system) |
 | **W2** deep learning | `components/text_models.py` | `shared.models.CharTransformer` trained as clinical char-LM → fluency features + text generation |
 | **W3** RL | `agents/learners.py` | Double + Dueling DQN (writer, evaluator) with W3's `ReplayBuffer`; REINFORCE with a learned value baseline (editors) |
 | **W4** autoencoders | `components/text_models.py` | `Workshop_4 SeqTextAutoencoder` as sentence encoder: latent = state representation, reconstruction error = anomaly signal |
@@ -152,8 +152,8 @@ During training the writer return rises from ≈0.5 to ≈2.5, the evaluator ret
 ≈+0.55 and the clean-and-accepted rate from 0.26 to 0.70 (`reports/figures/learning_curves_full.png`).
 
 Robustness (system score, RL team vs W1 team): subtle defects 0.43 vs −0.09; defect-heavy
-cases 0.41 vs −0.17; a greedy "spammer" writer gets **0** defective reports published by the RL
-team (all rejected) vs 3.2% by the W1 team. Scalability: 2 writers 0.53, 4 writers 0.57
+cases 0.41 vs −0.17; a greedy "spammer" writer gets almost no defective reports published by the
+RL team (0.06%, 1 of 1800) vs 3.2% by the W1 team. Scalability: 2 writers 0.53, 4 writers 0.57
 (editors and evaluator see more drafts); 1 editor −0.00, 2 editors 0.01.
 
 **Emergent behaviours observed** (`reports/emergence.json`, `game_theory.json`, figures):
