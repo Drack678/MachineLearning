@@ -1,5 +1,7 @@
 # Final Project — Iterative Clinical Report Writing with Editor Agents (Group 8)
 
+### Video Demostration: https://www.youtube.com/watch?v=dMTSvYKWih0
+
 **Course:** Machine Learning 2026-III — Universidad Distrital Francisco José de Caldas
 **Topic (Team 8):** *Iterative Text Generation with Editor Agents*, medical application (W6):
 a writer agent drafts short clinical reports, three editor agents check fluency, coherence and
